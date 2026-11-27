@@ -45,8 +45,10 @@ const router = createBrowserRouter([
       { path: 'maintenance', Component: MaintenancePage },
     ],
   },
-  { path: '*', element: <Navigate to="/login" replace /> },
-]);
+    { path: '*', element: <Navigate to="/login" replace /> },
+], {
+  basename: import.meta.env.BASE_URL,
+});
 
 export default function App() {
   return <RouterProvider router={router} />;
