@@ -24,7 +24,7 @@ const router = createBrowserRouter([
     path: '/',
     Component: CustomerLayout,
     children: [
-      { index: true, element: <Navigate to="/vehicles" replace /> },
+      { index: true, element: <Navigate to="/login" replace /> },
       { path: 'vehicles', Component: Catalog },
       { path: 'vehicles/:id', Component: VehicleDetails },
       { path: 'new-reservation', Component: NewReservation },
