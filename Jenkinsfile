@@ -8,7 +8,7 @@ pipeline {
     environment {
         APP_NAME = 'aluguelveiculo-frontend'
         APP_PORT = '7540'
-        BASE_PATH = '/aluguelveiculo/'
+        BASE_PATH = '/aluguelveiculos/'
         GIT_URL = 'https://github.com/joboueke/aluguelVeiculoFront.git'
     }
 
