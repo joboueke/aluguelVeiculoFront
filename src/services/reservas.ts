@@ -17,8 +17,8 @@ export interface ReservaApi {
   reserva_cancelada: string | null;
 }
 
+// O cliente é identificado pelo token enviado no login, não pelo corpo.
 export interface NovaReservaApi {
-  usuarioId: number;
   veiculoId: number;
   retiradaPrevista: string;
   devolucaoPrevista: string;
