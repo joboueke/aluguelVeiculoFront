@@ -1,6 +1,10 @@
-// Endereços dos microserviços. Defina no .env do front (VITE_*) ou use os padrões locais.
+// Todas as chamadas passam pelo gateway, que encaminha cada rota ao microserviço certo.
+// Por padrão, aponta para o gateway publicado. Para outro endereço, defina VITE_API_URL no .env.
+const URL_GATEWAY =
+  import.meta.env.VITE_API_URL ?? "http://academico3.rj.senac.br/aluguelveiculos/gateway";
+
 export const URLS_SERVICOS = {
-  frota: import.meta.env.VITE_FROTA_URL ?? "http://localhost:7542",
-  reserva: import.meta.env.VITE_RESERVA_URL ?? "http://localhost:7543",
-  cobranca: import.meta.env.VITE_COBRANCA_URL ?? "http://localhost:7544",
+  frota: URL_GATEWAY,
+  reserva: URL_GATEWAY,
+  cobranca: URL_GATEWAY,
 };
