@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { authApi } from '../services/auth';
+import type { UsuarioApi } from '../services/auth';
 
 const dropdownLinks = [
   { to: '/my-reservations', label: 'Minhas Reservas', icon: (
@@ -18,6 +20,31 @@ export default function CustomerLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
   const dropRef = useRef<HTMLDivElement>(null);
+  const usuario = useOutletContext<UsuarioApi>();
+
+const nomeCompleto = usuario.usuario_nome;
+const email = usuario.usuario_email;
+
+const nomeCurto = nomeCompleto
+  .trim()
+  .split(/\s+/)
+  .slice(0, 2)
+  .join(' ');
+
+const iniciais = nomeCompleto
+  .trim()
+  .split(/\s+/)
+  .slice(0, 2)
+  .map(nome => nome.charAt(0))
+  .join('')
+  .toUpperCase();
+
+function handleLogout() {
+  authApi.sair();
+  setDropOpen(false);
+  setMobileOpen(false);
+  navigate('/login', { replace: true });
+}
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -51,8 +78,8 @@ export default function CustomerLayout() {
                 onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.06)')}
                 onMouseLeave={e => !dropOpen && (e.currentTarget.style.background = 'transparent')}
               >
-                <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'linear-gradient(135deg, #0EA5E9, #1E3A5F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Plus Jakarta Sans'", fontWeight: 700, fontSize: 12, color: '#fff', flexShrink: 0 }}>AC</div>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#E2E8F0' }}>Ana Carolina</span>
+                <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'linear-gradient(135deg, #0EA5E9, #1E3A5F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Plus Jakarta Sans'", fontWeight: 700, fontSize: 12, color: '#fff', flexShrink: 0 }}>{iniciais}</div>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#E2E8F0' }}>{nomeCurto}</span>
                 <svg width="14" height="14" fill="none" viewBox="0 0 24 24" style={{ color: '#64748B', transition: 'transform 0.2s', transform: dropOpen ? 'rotate(180deg)' : 'none' }}>
                   <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
@@ -62,8 +89,8 @@ export default function CustomerLayout() {
                 <div className="fade-in" style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, minWidth: 220, background: '#fff', border: '1px solid #E2E8F0', borderRadius: 12, boxShadow: '0 8px 32px rgba(0,0,0,0.12)', overflow: 'hidden', zIndex: 200 }}>
                   {/* Account info header */}
                   <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid #F1F5F9' }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>Ana Carolina Ferreira</div>
-                    <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 2 }}>ana.ferreira@email.com</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>{nomeCompleto}</div>
+                    <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 2 }}>{email}</div>
                   </div>
 
                   {/* Links */}
@@ -92,7 +119,7 @@ export default function CustomerLayout() {
                   {/* Logout */}
                   <div style={{ padding: '6px 8px 8px', borderTop: '1px solid #F1F5F9' }}>
                     <button
-                      onClick={() => { setDropOpen(false); navigate('/login'); }}
+                      onClick={handleLogout}
                       style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px', borderRadius: 8, border: 'none', background: 'transparent', fontSize: 13, fontWeight: 500, color: '#DC2626', cursor: 'pointer', textAlign: 'left', transition: 'background 0.12s' }}
                       onMouseEnter={e => (e.currentTarget.style.background = '#FFF5F5')}
                       onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
@@ -116,21 +143,21 @@ export default function CustomerLayout() {
         {mobileOpen && (
           <div style={{ background: '#1E3A5F', borderTop: '1px solid rgba(255,255,255,0.08)', padding: '12px 24px 20px' }}>
             <div style={{ padding: '12px 0 16px', borderBottom: '1px solid rgba(255,255,255,0.08)', marginBottom: 8 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: '#E2E8F0' }}>Ana Carolina Ferreira</div>
-              <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>ana.ferreira@email.com</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: '#E2E8F0' }}>{nomeCompleto}</div>
+              <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>{email}</div>
             </div>
             {dropdownLinks.map(l => (
               <NavLink key={l.to} to={l.to} onClick={() => setMobileOpen(false)} style={({ isActive }) => ({ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', fontSize: 14, fontWeight: 500, textDecoration: 'none', color: isActive ? '#0EA5E9' : '#94A3B8', borderBottom: '1px solid rgba(255,255,255,0.06)' })}>
                 {l.label}
               </NavLink>
             ))}
-            <button onClick={() => navigate('/login')} style={{ marginTop: 12, background: 'transparent', border: 'none', color: '#FCA5A5', fontSize: 14, fontWeight: 500, cursor: 'pointer', padding: 0 }}>Sair</button>
+            <button onClick={handleLogout} style={{ marginTop: 12, background: 'transparent', border: 'none', color: '#FCA5A5', fontSize: 14, fontWeight: 500, cursor: 'pointer', padding: 0 }}>Sair</button>
           </div>
         )}
       </header>
 
       <main style={{ flex: 1 }}>
-        <Outlet />
+        <Outlet context={usuario} />
       </main>
 
       <footer style={{ background: '#1E3A5F', borderTop: '1px solid rgba(255,255,255,0.08)', padding: '24px', textAlign: 'center' }}>

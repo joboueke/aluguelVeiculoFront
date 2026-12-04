@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { authApi, papelDoUsuario } from '../services/auth';
+import type { UsuarioApi } from '../services/auth';
 
 const navItems = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: (
@@ -24,6 +26,36 @@ function UserDropdown() {
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
+  const usuario = useOutletContext<UsuarioApi>();
+
+  const nomeCompleto = usuario.usuario_nome;
+  const email = usuario.usuario_email;
+  const papel = papelDoUsuario(usuario.usuario_papel);
+
+  const nomeCurto = nomeCompleto
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(' ');
+
+  const iniciais = nomeCompleto
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(nome => nome.charAt(0))
+    .join('')
+    .toUpperCase();
+
+  const cargo = papel === 'admin'
+    ? 'Administrador'
+    : 'Funcionário';
+
+  function handleLogout() {
+    authApi.sair();
+    setOpen(false);
+    navigate('/login', { replace: true });
+  }
+
   useEffect(() => {
     function handler(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
@@ -40,10 +72,10 @@ function UserDropdown() {
         onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.06)')}
         onMouseLeave={e => !open && (e.currentTarget.style.background = 'transparent')}
       >
-        <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'linear-gradient(135deg, #0EA5E9, #1E3A5F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Plus Jakarta Sans'", fontWeight: 700, fontSize: 12, color: '#fff', flexShrink: 0 }}>AD</div>
+        <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'linear-gradient(135deg, #0EA5E9, #1E3A5F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Plus Jakarta Sans'", fontWeight: 700, fontSize: 12, color: '#fff', flexShrink: 0 }}>{iniciais}</div>
         <div style={{ textAlign: 'left' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.2 }}>Administrador</div>
-          <div style={{ fontSize: 11, color: '#64748B', lineHeight: 1.2 }}>Administrador</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#E2E8F0', lineHeight: 1.2 }}>{nomeCurto}</div>
+          <div style={{ fontSize: 11, color: '#64748B', lineHeight: 1.2 }}>{cargo}</div>
         </div>
         <svg width="14" height="14" fill="none" viewBox="0 0 24 24" style={{ color: '#64748B', transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none', flexShrink: 0 }}>
           <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -53,12 +85,13 @@ function UserDropdown() {
       {open && (
         <div className="fade-in" style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, minWidth: 200, background: '#fff', border: '1px solid #E2E8F0', borderRadius: 12, boxShadow: '0 8px 32px rgba(0,0,0,0.12)', overflow: 'hidden', zIndex: 300 }}>
           <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid #F1F5F9' }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>Administrador</div>
-            <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 2 }}>admin@rentcar.com</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#1F2937' }}>{nomeCompleto}</div>
+            <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 2 }}>{email}</div>
           </div>
           <div style={{ padding: '6px 8px' }}>
             <button
-              onClick={() => { setOpen(false); navigate('/profile'); }}
+              disabled
+title="Perfil administrativo ainda não implementado"
               style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px', borderRadius: 8, border: 'none', background: 'transparent', fontSize: 13, fontWeight: 500, color: '#374151', cursor: 'pointer', textAlign: 'left' }}
               onMouseEnter={e => (e.currentTarget.style.background = '#F8FAFC')}
               onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
@@ -69,7 +102,7 @@ function UserDropdown() {
           </div>
           <div style={{ padding: '4px 8px 8px', borderTop: '1px solid #F1F5F9' }}>
             <button
-              onClick={() => { setOpen(false); navigate('/login'); }}
+              onClick={handleLogout}
               style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px', borderRadius: 8, border: 'none', background: 'transparent', fontSize: 13, fontWeight: 500, color: '#DC2626', cursor: 'pointer', textAlign: 'left' }}
               onMouseEnter={e => (e.currentTarget.style.background = '#FFF5F5')}
               onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
@@ -115,6 +148,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
 
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const usuario = useOutletContext<UsuarioApi>();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', background: '#F8FAFC' }}>
@@ -147,7 +181,7 @@ export default function AdminLayout() {
         )}
 
         <main style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
-          <Outlet />
+          <Outlet context={usuario} />
         </main>
       </div>
 

@@ -1,14 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { vehicles } from '../../data/mock';
-import { VehicleBadge } from '../../components/Badge';
+import { veiculosApi } from '../../services/veiculos';
+import { statusDaFrota } from '../../services/status';
 import EmptyState from '../../components/EmptyState';
 
-const categories = ['Todos', 'Sedan', 'SUV', 'Hatch', 'Pickup'];
-const brands = ['Todas', 'Toyota', 'Honda', 'Volkswagen', 'Fiat', 'Chevrolet', 'Hyundai', 'Jeep'];
+interface CatalogVehicle {
+  id: string;
+  brand: string;
+  model: string;
+  category: string;
+  year: number;
+  mileage: number;
+  dailyRate: number | null;
+  status: number;
+  color: string | null;
+}
 
 export default function Catalog() {
   const navigate = useNavigate();
+  const [vehicles, setVehicles] = useState<CatalogVehicle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [pickupDate, setPickupDate] = useState('');
   const [returnDate, setReturnDate] = useState('');
   const [category, setCategory] = useState('Todos');
@@ -18,20 +30,102 @@ export default function Catalog() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [sort, setSort] = useState('default');
   const [searched, setSearched] = useState(true);
+  useEffect(() => {
+  let ativo = true;
+
+  async function carregarVeiculos() {
+    try {
+      setLoading(true);
+      setError('');
+
+      const [frota, categorias] = await Promise.all([
+        veiculosApi.listar(),
+        veiculosApi.listarCategorias(),
+      ]);
+
+      const dados = frota.map(veiculo => {
+        const categoria = categorias.find(
+          c => c.categoria_veiculo_id === veiculo.categoria_veiculo_id
+        );
+
+        const diaria = categoria
+          ? Number(categoria.categoria_veiculo_valor_diaria)
+          : null;
+
+        return {
+          id: veiculo.veiculo_id,
+          brand: veiculo.veiculo_marca,
+          model: veiculo.veiculo_modelo,
+          category: categoria?.categoria_veiculo_nome ?? 'Sem categoria',
+          year: veiculo.veiculo_ano_modelo,
+          mileage: veiculo.veiculo_quilometragem,
+          dailyRate: diaria !== null && Number.isFinite(diaria) && diaria >= 0
+            ? diaria
+            : null,
+          status: veiculo.veiculo_status,
+          color: veiculo.veiculo_cor,
+        };
+      });
+
+      if (ativo) setVehicles(dados);
+    } catch (erro) {
+      if (ativo) {
+        setError(
+          erro instanceof Error
+            ? erro.message
+            : 'Não foi possível carregar os veículos.'
+        );
+      }
+    } finally {
+      if (ativo) setLoading(false);
+    }
+  }
+
+  carregarVeiculos();
+
+  return () => {
+    ativo = false;
+  };
+}, []);
+const categories = [
+  'Todos',
+  ...new Set(vehicles.map(v => v.category)),
+];
+
+const brands = [
+  'Todas',
+  ...new Set(vehicles.map(v => v.brand)),
+];
 
   const filtered = vehicles.filter(v => {
-    if (category !== 'Todos' && v.category !== category) return false;
-    if (brand !== 'Todas' && v.brand !== brand) return false;
-    if (minPrice && v.dailyRate < Number(minPrice)) return false;
-    if (maxPrice && v.dailyRate > Number(maxPrice)) return false;
-    if (onlyAvailable && v.status !== 'available') return false;
-    return true;
-  }).sort((a, b) => {
-    if (sort === 'price_asc') return a.dailyRate - b.dailyRate;
-    if (sort === 'price_desc') return b.dailyRate - a.dailyRate;
-    if (sort === 'newest') return b.year - a.year;
-    return 0;
-  });
+  if (category !== 'Todos' && v.category !== category) return false;
+  if (brand !== 'Todas' && v.brand !== brand) return false;
+
+  if (minPrice && (v.dailyRate === null || v.dailyRate < Number(minPrice))) {
+    return false;
+  }
+
+  if (maxPrice && (v.dailyRate === null || v.dailyRate > Number(maxPrice))) {
+    return false;
+  }
+
+  if (onlyAvailable && v.status !== 1) return false;
+
+  return true;
+}).sort((a, b) => {
+  if (sort === 'price_asc' || sort === 'price_desc') {
+    if (a.dailyRate === null) return b.dailyRate === null ? 0 : 1;
+    if (b.dailyRate === null) return -1;
+
+    return sort === 'price_asc'
+      ? a.dailyRate - b.dailyRate
+      : b.dailyRate - a.dailyRate;
+  }
+
+  if (sort === 'newest') return b.year - a.year;
+
+  return 0;
+});
 
   const fmtCurrency = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -46,13 +140,28 @@ export default function Catalog() {
           <div className="card" style={{ padding: 24 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, alignItems: 'end' }}>
               <div>
-                <label className="form-label">Data de retirada</label>
-                <input type="date" className="form-input" value={pickupDate} onChange={e => setPickupDate(e.target.value)} />
-              </div>
-              <div>
-                <label className="form-label">Data de devolução</label>
-                <input type="date" className="form-input" value={returnDate} onChange={e => setReturnDate(e.target.value)} />
-              </div>
+  <label className="form-label">Data de retirada</label>
+  <input
+    type="date"
+    className="form-input"
+    value={pickupDate}
+    onChange={e => setPickupDate(e.target.value)}
+    disabled
+  />
+</div>
+<div>
+  <label className="form-label">Data de devolução</label>
+  <input
+    type="date"
+    className="form-input"
+    value={returnDate}
+    onChange={e => setReturnDate(e.target.value)}
+    disabled
+  />
+  <p style={{ fontSize: 11, color: '#64748B', marginTop: 4 }}>
+    Consulta por período ainda indisponível.
+  </p>
+</div>
               <div>
                 <label className="form-label">Categoria</label>
                 <select className="form-input" value={category} onChange={e => setCategory(e.target.value)} style={{ appearance: 'none', cursor: 'pointer' }}>
@@ -72,7 +181,7 @@ export default function Catalog() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', paddingTop: 20 }}>
                   <input type="checkbox" checked={onlyAvailable} onChange={e => setOnlyAvailable(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#0EA5E9' }} />
-                  <span style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Apenas disponíveis</span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Apenas ativos</span>
                 </label>
                 <button className="btn-primary" onClick={() => setSearched(true)} style={{ width: '100%', justifyContent: 'center', padding: '11px' }}>
                   Buscar veículos
@@ -88,7 +197,13 @@ export default function Catalog() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
           <div>
             <h2 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 20, fontWeight: 700, color: '#1F2937', marginBottom: 2 }}>
-              {filtered.length} {filtered.length === 1 ? 'veículo encontrado' : 'veículos encontrados'}
+              {loading
+  ? 'Carregando veículos...'
+  : error
+    ? 'Catálogo indisponível'
+    : `${filtered.length} ${filtered.length === 1
+        ? 'veículo encontrado'
+        : 'veículos encontrados'}`}
             </h2>
             {(category !== 'Todos' || brand !== 'Todas') && (
               <p style={{ fontSize: 13, color: '#64748B' }}>
@@ -109,7 +224,25 @@ export default function Catalog() {
           </div>
         </div>
 
-        {searched && filtered.length === 0 ? (
+        {loading ? (
+  <div style={{ textAlign: 'center', padding: 40 }}>
+    <p>Carregando veículos da frota...</p>
+  </div>
+) : error ? (
+  <EmptyState
+    icon="⚠️"
+    title="Não foi possível carregar os veículos"
+    description={error}
+    action={
+      <button
+        className="btn-primary"
+        onClick={() => window.location.reload()}
+      >
+        Tentar novamente
+      </button>
+    }
+  />
+) : searched && filtered.length === 0 ? (
           <EmptyState
             icon="🚗"
             title="Nenhum veículo encontrado"
@@ -124,9 +257,31 @@ export default function Catalog() {
                 onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.boxShadow = ''; (e.currentTarget as HTMLDivElement).style.transform = ''; }}
               >
                 <div style={{ position: 'relative', height: 200, background: '#E2E8F0', overflow: 'hidden' }}>
-                  <img src={vehicle.image} alt={`${vehicle.brand} ${vehicle.model}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <div
+  style={{
+    width: '100%',
+    height: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 72,
+  }}
+>
+  🚘
+</div>
                   <div style={{ position: 'absolute', top: 12, right: 12 }}>
-                    <VehicleBadge status={vehicle.status} />
+                    <span
+  style={{
+    background: vehicle.status === 1 ? '#DCFCE7' : '#F1F5F9',
+    color: vehicle.status === 1 ? '#15803D' : '#475569',
+    padding: '4px 10px',
+    borderRadius: 20,
+    fontSize: 12,
+    fontWeight: 600,
+  }}
+>
+  {statusDaFrota(vehicle.status)}
+</span>
                   </div>
                   <div style={{ position: 'absolute', top: 12, left: 12, background: '#1E3A5F', color: '#fff', fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6, fontFamily: "'Plus Jakarta Sans'" }}>
                     {vehicle.category}
@@ -138,14 +293,16 @@ export default function Catalog() {
                     <p style={{ fontSize: 13, color: '#64748B', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>{vehicle.category}</span>
                       <span style={{ color: '#CBD5E1' }}>•</span>
-                      <span style={{ textTransform: 'capitalize' }}>{vehicle.transmission === 'automatic' ? 'Automático' : 'Manual'}</span>
+                      <span>{vehicle.color ?? 'Cor não informada'}</span>
                       <span style={{ color: '#CBD5E1' }}>•</span>
                       <span>{vehicle.year}</span>
                     </p>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 24, fontWeight: 800, color: '#1E3A5F' }}>{fmtCurrency(vehicle.dailyRate)}</span>
+                    <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 24, fontWeight: 800, color: '#1E3A5F' }}>{vehicle.dailyRate !== null
+  ? fmtCurrency(vehicle.dailyRate)
+  : 'Sob consulta'}</span>
                     <span style={{ fontSize: 13, color: '#64748B', marginTop: 4 }}>/ dia</span>
                   </div>
 

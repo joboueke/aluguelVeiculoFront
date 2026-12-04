@@ -27,3 +27,13 @@ export function statusDaCobranca(codigo: number): BillingStatus {
   if (!status) throw new Error(`Status de cobrança desconhecido: ${codigo}`);
   return status;
 }
+export function statusDaFrota(codigo: number): string {
+  switch (codigo) {
+    case 0:
+      return "Inativo";
+    case 1:
+      return "Ativo";
+    default:
+      return "Status desconhecido";
+  }
+}

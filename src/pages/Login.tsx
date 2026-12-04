@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-
+import { authApi, papelDoUsuario } from '../services/auth';
+import { ApiError } from '../services/http';
 // Demo credentials — type determines redirect
-const DEMO_USERS = [
-  { email: 'cliente@rentcar.com',      password: '123456', type: 1, name: 'Ana Carolina' },
-  { email: 'funcionario@rentcar.com',  password: '123456', type: 2, name: 'Carlos Menezes' },
-  { email: 'admin@rentcar.com',        password: '123456', type: 3, name: 'Administrador' },
-];
+
 
 export default function Login() {
   const navigate = useNavigate();
@@ -23,25 +20,50 @@ export default function Login() {
     return e;
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const errs = validate();
-    if (Object.keys(errs).length) { setErrors(errs); return; }
-    setErrors({});
-    setLoading(true);
+  
+async function handleSubmit(e: React.FormEvent) {
+  e.preventDefault();
 
-    setTimeout(() => {
-      setLoading(false);
-      const match = DEMO_USERS.find(u => u.email === form.email && u.password === form.password);
-      if (!match) {
-        // Any unrecognised email → treat as cliente
-        navigate('/vehicles');
-        return;
-      }
-      if (match.type === 1) navigate('/vehicles');
-      else navigate('/admin/dashboard');
-    }, 900);
+  if (loading) return;
+
+  const errs = validate();
+
+  if (Object.keys(errs).length) {
+    setErrors(errs);
+    return;
   }
+
+  setErrors({});
+  setLoading(true);
+
+  try {
+    const usuario = await authApi.entrar(
+      form.email.trim(),
+      form.password
+    );
+
+    const papel = papelDoUsuario(usuario.usuario_papel);
+
+    if (papel === 'cliente') {
+      navigate('/vehicles', { replace: true });
+    } else {
+      navigate('/admin/dashboard', { replace: true });
+    }
+
+  } catch (erro) {
+    authApi.sair();
+
+    const mensagem = erro instanceof ApiError
+      ? erro.message
+      : 'Não foi possível realizar o login. Tente novamente.';
+
+    setErrors({ geral: mensagem });
+
+  } finally {
+    setLoading(false);
+  }
+}
+
 
   return (
     <div style={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: '1fr 1fr', background: '#F8FAFC' }}>
@@ -136,6 +158,23 @@ export default function Login() {
               <Link to="/forgot-password" style={{ fontSize: 13, color: '#0EA5E9', fontWeight: 600, textDecoration: 'none' }}>Esqueci minha senha</Link>
             </div>
 
+{errors.geral && (
+  <div
+    role="alert"
+    style={{
+      background: '#FEF2F2',
+      border: '1px solid #FECACA',
+      borderRadius: 8,
+      padding: '12px 14px',
+      color: '#DC2626',
+      fontSize: 13,
+      lineHeight: 1.5,
+    }}
+  >
+    {errors.geral}
+  </div>
+)}
+
             <button type="submit" className="btn-primary" disabled={loading} style={{ width: '100%', justifyContent: 'center', padding: '13px', fontSize: 15, marginTop: 4 }}>
               {loading ? (
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -150,16 +189,7 @@ export default function Login() {
               <Link to="/register" style={{ color: '#0EA5E9', fontWeight: 600, textDecoration: 'none' }}>Cadastre-se</Link>
             </p>
 
-            {/* Demo hint */}
-            <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: 8, padding: '12px 14px' }}>
-              <p style={{ fontSize: 12, color: '#0369A1', margin: 0, lineHeight: 1.6 }}>
-                <strong>Demo:</strong><br />
-                Cliente → <code>cliente@rentcar.com</code><br />
-                Funcionário → <code>funcionario@rentcar.com</code><br />
-                Admin → <code>admin@rentcar.com</code><br />
-                Senha: <code>123456</code>
-              </p>
-            </div>
+            
           </form>
         </div>
       </div>

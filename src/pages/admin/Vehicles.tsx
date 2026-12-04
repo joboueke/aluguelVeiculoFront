@@ -1,217 +1,1142 @@
-import { useState } from 'react';
-import { vehicles as initialVehicles } from '../../data/mock';
-import type { Vehicle, VehicleStatus } from '../../data/mock';
-import { VehicleBadge } from '../../components/Badge';
-import Modal from '../../components/Modal';
+
+import { useEffect, useState } from 'react';
+import { veiculosApi } from '../../services/veiculos';
+import type {
+  VeiculoApi,
+  CategoriaApi,
+  CriarVeiculoDto,
+} from '../../services/veiculos';
 import EmptyState from '../../components/EmptyState';
 import Pagination from '../../components/Pagination';
 
-const fmtCurrency = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const categories = ['Todos', 'Sedan', 'SUV', 'Hatch', 'Pickup'];
-const statuses: { label: string; value: VehicleStatus | 'all' }[] = [
-  { label: 'Todos', value: 'all' },
-  { label: 'Disponível', value: 'available' },
-  { label: 'Reservado', value: 'reserved' },
-  { label: 'Alugado', value: 'rented' },
-  { label: 'Manutenção', value: 'maintenance' },
-  { label: 'Inativo', value: 'inactive' },
-];
+const emptyForm = {
+  categoria: '',
+  placa: '',
+  marca: '',
+  modelo: '',
+  anoFabricacao: '',
+  anoModelo: '',
+  cor: '',
+  quilometragem: '0',
+};
 
-const emptyForm = { plate: '', brand: '', model: '', category: 'Sedan', year: '', modelYear: '', color: '', mileage: '', dailyRate: '', status: 'available' as VehicleStatus };
+function fmtCurrency(value: string | undefined) {
+  if (!value?.trim()) return 'Não informada';
+
+  const numero = Number(value);
+
+  if (!Number.isFinite(numero)) return 'Não informada';
+
+  return numero.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function statusVeiculo(status: number) {
+  if (status === 0) {
+    return {
+      label: 'Inativo',
+      color: '#DC2626',
+      background: '#FEE2E2',
+    };
+  }
+
+  return {
+    label: `Status ${status}`,
+    color: '#64748B',
+    background: '#F1F5F9',
+  };
+}
 
 export default function Vehicles() {
-  const [list, setList] = useState(initialVehicles);
+  const [list, setList] = useState<VeiculoApi[]>([]);
+  const [categories, setCategories] = useState<CategoriaApi[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('Todos');
-  const [status, setStatus] = useState<VehicleStatus | 'all'>('all');
+  const [category, setCategory] = useState('all');
+  const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
-  const [showModal, setShowModal] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
+
+  // Atualização de quilometragem
+  const [selectedVehicle, setSelectedVehicle] =
+    useState<VeiculoApi | null>(null);
+
+  const [newMileage, setNewMileage] = useState('');
+  const [savingMileage, setSavingMileage] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  // Cadastro de veículo
+  const [showAddModal, setShowAddModal] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
-  const [inactivateId, setInactivateId] = useState<string | null>(null);
+  const [savingVehicle, setSavingVehicle] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const perPage = 6;
 
+  const activeCategories = categories.filter(
+    c => c.categoria_veiculo_ativo === true
+  );
+
+  async function carregarDados() {
+    setLoading(true);
+    setError('');
+
+    try {
+      const [veiculos, categorias] = await Promise.all([
+        veiculosApi.listar(),
+        veiculosApi.listarCategorias(),
+      ]);
+
+      setList(veiculos);
+      setCategories(categorias);
+      setPage(1);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar os veículos.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void carregarDados();
+  }, []);
+
+  function buscarCategoria(id: string) {
+    return categories.find(
+      c => c.categoria_veiculo_id === id
+    );
+  }
+
+  function abrirCadastro() {
+    setForm({ ...emptyForm });
+    setFormError('');
+    setSuccess('');
+    setShowAddModal(true);
+  }
+
+  function atualizarCampo(
+    campo: keyof typeof emptyForm,
+    valor: string
+  ) {
+    setForm(anterior => ({
+      ...anterior,
+      [campo]: valor,
+    }));
+  }
+
+  async function cadastrarVeiculo() {
+    if (savingVehicle) return;
+
+    setFormError('');
+
+    const placa = form.placa.trim().toUpperCase();
+    const marca = form.marca.trim();
+    const modelo = form.modelo.trim();
+    const cor = form.cor.trim();
+
+    const anoFabricacao = Number(form.anoFabricacao);
+    const anoModelo = Number(form.anoModelo);
+    const quilometragem = Number(form.quilometragem);
+
+    if (
+      !activeCategories.some(
+        c => c.categoria_veiculo_id === form.categoria
+      )
+    ) {
+      setFormError('Selecione uma categoria ativa.');
+      return;
+    }
+
+    if (!placa || !marca || !modelo) {
+      setFormError('Preencha a placa, a marca e o modelo.');
+      return;
+    }
+
+    if (
+      placa.length > 10 ||
+      marca.length > 60 ||
+      modelo.length > 80 ||
+      cor.length > 45
+    ) {
+      setFormError(
+        'Um ou mais campos excedem o tamanho permitido.'
+      );
+      return;
+    }
+
+    if (
+      !form.anoFabricacao.trim() ||
+      !form.anoModelo.trim() ||
+      !Number.isInteger(anoFabricacao) ||
+      !Number.isInteger(anoModelo) ||
+      anoFabricacao < 1900 ||
+      anoFabricacao > 2100 ||
+      anoModelo < 1900 ||
+      anoModelo > 2100
+    ) {
+      setFormError(
+        'Informe anos válidos entre 1900 e 2100.'
+      );
+      return;
+    }
+
+    if (
+      !form.quilometragem.trim() ||
+      !Number.isSafeInteger(quilometragem) ||
+      quilometragem < 0 ||
+      quilometragem > 2147483647
+    ) {
+      setFormError(
+        'Informe uma quilometragem inteira válida e não negativa.'
+      );
+      return;
+    }
+
+    const dados: CriarVeiculoDto = {
+      categoria_veiculo_id: form.categoria,
+      veiculo_placa: placa,
+      veiculo_marca: marca,
+      veiculo_modelo: modelo,
+      veiculo_ano_fabricacao: anoFabricacao,
+      veiculo_ano_modelo: anoModelo,
+      veiculo_cor: cor || undefined,
+      veiculo_quilometragem: quilometragem,
+
+      // Único código de status confirmado no backend.
+      veiculo_status: 0,
+    };
+
+    setSavingVehicle(true);
+
+    try {
+      await veiculosApi.cadastrar(dados);
+
+      setShowAddModal(false);
+      setForm({ ...emptyForm });
+
+      setSearch('');
+      setCategory('all');
+      setStatus('all');
+
+      setSuccess(
+        'Veículo cadastrado com sucesso como inativo.'
+      );
+
+      await carregarDados();
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível cadastrar o veículo.'
+      );
+    } finally {
+      setSavingVehicle(false);
+    }
+  }
+
+  async function salvarQuilometragem() {
+    if (!selectedVehicle || savingMileage) return;
+
+    const quilometragem = Number(newMileage);
+
+    if (
+      !newMileage.trim() ||
+      !Number.isSafeInteger(quilometragem) ||
+      quilometragem > 2147483647 ||
+      quilometragem < selectedVehicle.veiculo_quilometragem
+    ) {
+      setActionError(
+        'Informe uma quilometragem inteira válida, igual ou superior à atual.'
+      );
+      return;
+    }
+
+    setSavingMileage(true);
+    setActionError('');
+    setSuccess('');
+
+    try {
+      await veiculosApi.atualizarQuilometragem(
+        selectedVehicle.veiculo_id,
+        {
+          veiculo_quilometragem: quilometragem,
+        }
+      );
+
+      setSelectedVehicle(null);
+      setNewMileage('');
+      setSuccess('Quilometragem atualizada com sucesso.');
+
+      await carregarDados();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar a quilometragem.'
+      );
+    } finally {
+      setSavingMileage(false);
+    }
+  }
+
+  const statusDisponiveis = [
+    ...new Set(list.map(v => v.veiculo_status)),
+  ].sort((a, b) => a - b);
+
   const filtered = list.filter(v => {
-    if (search && !`${v.brand} ${v.model} ${v.plate}`.toLowerCase().includes(search.toLowerCase())) return false;
-    if (category !== 'Todos' && v.category !== category) return false;
-    if (status !== 'all' && v.status !== status) return false;
+    const texto =
+      `${v.veiculo_marca} ${v.veiculo_modelo} ${v.veiculo_placa}`
+        .toLowerCase();
+
+    if (
+      search.trim() &&
+      !texto.includes(search.trim().toLowerCase())
+    ) {
+      return false;
+    }
+
+    if (
+      category !== 'all' &&
+      v.categoria_veiculo_id !== category
+    ) {
+      return false;
+    }
+
+    if (
+      status !== 'all' &&
+      String(v.veiculo_status) !== status
+    ) {
+      return false;
+    }
+
     return true;
   });
 
-  const paginated = filtered.slice((page - 1) * perPage, page * perPage);
+  const paginated = filtered.slice(
+    (page - 1) * perPage,
+    page * perPage
+  );
 
   const stats = [
-    { label: 'Total', value: list.length, color: '#1E3A5F' },
-    { label: 'Disponíveis', value: list.filter(v => v.status === 'available').length, color: '#16A34A' },
-    { label: 'Alugados', value: list.filter(v => v.status === 'rented').length, color: '#0EA5E9' },
-    { label: 'Manutenção', value: list.filter(v => v.status === 'maintenance').length, color: '#DC2626' },
+    {
+      label: 'Total de veículos',
+      value: list.length,
+      color: '#1E3A5F',
+    },
+    {
+      label: 'Veículos inativos',
+      value: list.filter(v => v.veiculo_status === 0).length,
+      color: '#DC2626',
+    },
+    {
+      label: 'Outros status',
+      value: list.filter(v => v.veiculo_status !== 0).length,
+      color: '#0EA5E9',
+    },
+    {
+      label: 'Categorias cadastradas',
+      value: categories.length,
+      color: '#16A34A',
+    },
   ];
 
-  function openAdd() { setForm({ ...emptyForm }); setEditId(null); setShowModal(true); }
-  function openEdit(v: Vehicle) {
-    setForm({ plate: v.plate, brand: v.brand, model: v.model, category: v.category, year: String(v.year), modelYear: String(v.modelYear), color: v.color, mileage: String(v.mileage), dailyRate: String(v.dailyRate), status: v.status });
-    setEditId(v.id);
-    setShowModal(true);
-  }
+  const cellStyle = {
+    padding: '14px 16px',
+    fontSize: 13,
+    color: '#374151',
+  };
 
-  function handleSave() {
-    if (editId) {
-      setList(l => l.map(v => v.id === editId ? { ...v, ...form, year: Number(form.year), modelYear: Number(form.modelYear), mileage: Number(form.mileage), dailyRate: Number(form.dailyRate) } : v));
-    } else {
-      const newV: Vehicle = { id: `v${Date.now()}`, ...form, year: Number(form.year), modelYear: Number(form.modelYear), mileage: Number(form.mileage), dailyRate: Number(form.dailyRate), transmission: 'automatic', image: 'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=600&h=400&fit=crop&auto=format' };
-      setList(l => [newV, ...l]);
-    }
-    setShowModal(false);
-  }
+  function renderField(
+    label: string,
+    field: keyof typeof emptyForm,
+    type = 'text',
+    maxLength?: number
+  ) {
+    return (
+      <div>
+        <label className="form-label" htmlFor={`vehicle-${field}`}>
+          {label}
+        </label>
 
-  function handleInactivate() {
-    if (!inactivateId) return;
-    setList(l => l.map(v => v.id === inactivateId ? { ...v, status: 'inactive' as VehicleStatus } : v));
-    setInactivateId(null);
+        <input
+          id={`vehicle-${field}`}
+          className="form-input"
+          type={type}
+          value={form[field]}
+          maxLength={maxLength}
+          disabled={savingVehicle}
+          onChange={e =>
+            atualizarCampo(field, e.target.value)
+          }
+        />
+      </div>
+    );
   }
-
-  const F = ({ label, field, type = 'text', options }: { label: string; field: keyof typeof form; type?: string; options?: string[] }) => (
-    <div>
-      <label className="form-label">{label}</label>
-      {options ? (
-        <select className="form-input" value={form[field]} onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))} style={{ appearance: 'none', cursor: 'pointer' }}>
-          {options.map(o => <option key={o}>{o}</option>)}
-        </select>
-      ) : (
-        <input type={type} className="form-input" value={form[field]} onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))} />
-      )}
-    </div>
-  );
 
   return (
     <div style={{ padding: '32px 32px 64px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
+
+      {/* Cabeçalho */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          marginBottom: 28,
+          flexWrap: 'wrap',
+          gap: 16,
+        }}
+      >
         <div>
-          <h1 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 26, fontWeight: 800, color: '#1F2937', marginBottom: 4 }}>Gestão de Veículos</h1>
-          <p style={{ fontSize: 14, color: '#64748B' }}>Gerencie a frota de veículos disponíveis</p>
+          <h1
+            style={{
+              fontFamily: "'Plus Jakarta Sans', sans-serif",
+              fontSize: 26,
+              fontWeight: 800,
+              color: '#1F2937',
+              marginBottom: 4,
+            }}
+          >
+            Gestão de Veículos
+          </h1>
+
+          <p style={{ fontSize: 14, color: '#64748B' }}>
+            Gerencie a frota de veículos cadastrados
+          </p>
         </div>
-        <button className="btn-primary" onClick={openAdd}>+ Cadastrar veículo</button>
-      </div>
 
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 28 }} className="vehicle-stats">
-        {stats.map(s => (
-          <div key={s.label} className="stat-card" style={{ padding: 20 }}>
-            <div style={{ fontFamily: "'Plus Jakarta Sans'", fontSize: 30, fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: 13, color: '#64748B', fontWeight: 500 }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            className="btn-secondary"
+            onClick={() => void carregarDados()}
+            disabled={loading}
+          >
+            Atualizar lista
+          </button>
 
-      {/* Filters */}
-      <div className="card" style={{ padding: 20, marginBottom: 24 }}>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ flex: 1, minWidth: 200, position: 'relative' }}>
-            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }}><circle cx="11" cy="11" r="8" stroke="currentColor" strokeWidth="2"/><path d="m21 21-4.35-4.35" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
-            <input className="form-input" placeholder="Buscar por marca, modelo ou placa..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 38 }} />
-          </div>
-          <select className="form-input" value={category} onChange={e => { setCategory(e.target.value); setPage(1); }} style={{ appearance: 'none', cursor: 'pointer', width: 'auto' }}>
-            {categories.map(c => <option key={c}>{c}</option>)}
-          </select>
-          <select className="form-input" value={status} onChange={e => { setStatus(e.target.value as typeof status); setPage(1); }} style={{ appearance: 'none', cursor: 'pointer', width: 'auto' }}>
-            {statuses.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
+          <button
+            className="btn-primary"
+            onClick={abrirCadastro}
+            disabled={
+              loading ||
+              !!error ||
+              activeCategories.length === 0
+            }
+          >
+            + Cadastrar veículo
+          </button>
         </div>
       </div>
 
-      {/* Table */}
-      <div className="card" style={{ overflow: 'hidden' }}>
-        {paginated.length === 0 ? (
-          <EmptyState icon="🚗" title="Nenhum veículo encontrado" description="Tente ajustar os filtros de busca." />
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                  {['Veículo', 'Placa', 'Categoria', 'Ano', 'Km', 'Diária', 'Status', 'Ações'].map(h => (
-                    <th key={h} style={{ padding: '12px 16px', fontSize: 12, fontWeight: 700, color: '#64748B', textAlign: 'left', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {paginated.map((v, i) => (
-                  <tr key={v.id} className="table-row" style={{ borderBottom: i < paginated.length - 1 ? '1px solid #F1F5F9' : 'none' }}>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <img src={v.image} alt="" style={{ width: 48, height: 34, borderRadius: 6, objectFit: 'cover', flexShrink: 0 }} />
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: 14, color: '#1F2937' }}>{v.brand} {v.model}</div>
-                          <div style={{ fontSize: 12, color: '#94A3B8' }}>{v.color}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: '14px 16px' }}><span style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 600, color: '#374151', background: '#F1F5F9', padding: '3px 8px', borderRadius: 4 }}>{v.plate}</span></td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: '#374151' }}>{v.category}</td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: '#374151' }}>{v.year}/{v.modelYear}</td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: '#374151' }}>{v.mileage.toLocaleString('pt-BR')} km</td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, fontWeight: 700, color: '#1E3A5F' }}>{fmtCurrency(v.dailyRate)}</td>
-                    <td style={{ padding: '14px 16px' }}><VehicleBadge status={v.status} /></td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button onClick={() => openEdit(v)} style={{ padding: '5px 10px', border: '1px solid #E2E8F0', background: '#fff', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 500, color: '#374151' }}>Editar</button>
-                        {v.status !== 'inactive' && (
-                          <button onClick={() => setInactivateId(v.id)} style={{ padding: '5px 10px', border: '1px solid #FEE2E2', background: '#fff', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 500, color: '#DC2626' }}>Inativar</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+      {/* Mensagem de sucesso */}
+      {success && (
+        <div
+          role="status"
+          style={{
+            background: '#DCFCE7',
+            color: '#166534',
+            padding: 16,
+            borderRadius: 8,
+            marginBottom: 20,
+          }}
+        >
+          {success}
+        </div>
+      )}
+
+      {loading ? (
+        <div
+          className="card"
+          style={{ padding: 40, textAlign: 'center' }}
+        >
+          Carregando veículos...
+        </div>
+      ) : error ? (
+        <div
+          className="card"
+          style={{ padding: 32, textAlign: 'center' }}
+        >
+          <h2
+            style={{ color: '#DC2626', marginBottom: 12 }}
+          >
+            Erro ao carregar a frota
+          </h2>
+
+          <p
+            style={{ color: '#64748B', marginBottom: 20 }}
+          >
+            {error}
+          </p>
+
+          <button
+            className="btn-primary"
+            onClick={() => void carregarDados()}
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Indicadores */}
+          <div
+            className="vehicle-stats"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: 16,
+              marginBottom: 28,
+            }}
+          >
+            {stats.map(s => (
+              <div
+                key={s.label}
+                className="stat-card"
+                style={{ padding: 20 }}
+              >
+                <div
+                  style={{
+                    fontSize: 30,
+                    fontWeight: 800,
+                    color: s.color,
+                  }}
+                >
+                  {s.value}
+                </div>
+
+                <div
+                  style={{ fontSize: 13, color: '#64748B' }}
+                >
+                  {s.label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Filtros */}
+          <div
+            className="card"
+            style={{ padding: 20, marginBottom: 24 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                gap: 12,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+              }}
+            >
+              <input
+                className="form-input"
+                placeholder="Buscar por marca, modelo ou placa..."
+                aria-label="Buscar veículos"
+                value={search}
+                onChange={e => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                style={{ flex: 1, minWidth: 200 }}
+              />
+
+              <select
+                className="form-input"
+                aria-label="Filtrar categoria"
+                value={category}
+                onChange={e => {
+                  setCategory(e.target.value);
+                  setPage(1);
+                }}
+                style={{ width: 'auto' }}
+              >
+                <option value="all">
+                  Todas as categorias
+                </option>
+
+                {categories.map(c => (
+                  <option
+                    key={c.categoria_veiculo_id}
+                    value={c.categoria_veiculo_id}
+                  >
+                    {c.categoria_veiculo_nome}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div style={{ padding: '0 16px' }}>
-          <Pagination page={page} total={filtered.length} perPage={perPage} onChange={setPage} />
-        </div>
-      </div>
+              </select>
 
-      {/* Vehicle form modal */}
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)' }} onClick={() => setShowModal(false)} />
-          <div className="card fade-in" style={{ position: 'relative', width: '100%', maxWidth: 600, maxHeight: '90vh', overflow: 'auto', padding: 32 }}>
-            <h2 style={{ fontFamily: "'Plus Jakarta Sans'", fontSize: 20, fontWeight: 800, color: '#1F2937', marginBottom: 24 }}>
-              {editId ? 'Editar veículo' : 'Cadastrar veículo'}
-            </h2>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-              <F label="Placa" field="plate" />
-              <F label="Cor" field="color" />
-              <F label="Marca" field="brand" />
-              <F label="Modelo" field="model" />
-              <F label="Categoria" field="category" options={['Sedan', 'SUV', 'Hatch', 'Pickup']} />
-              <F label="Status" field="status" options={['Disponível', 'Inativo']} />
-              <F label="Ano de fabricação" field="year" type="number" />
-              <F label="Ano do modelo" field="modelYear" type="number" />
-              <F label="Quilometragem (km)" field="mileage" type="number" />
-              <F label="Valor da diária (R$)" field="dailyRate" type="number" />
+              <select
+                className="form-input"
+                aria-label="Filtrar status"
+                value={status}
+                onChange={e => {
+                  setStatus(e.target.value);
+                  setPage(1);
+                }}
+                style={{ width: 'auto' }}
+              >
+                <option value="all">
+                  Todos os status
+                </option>
+
+                {statusDisponiveis.map(s => (
+                  <option key={s} value={String(s)}>
+                    {statusVeiculo(s).label}
+                  </option>
+                ))}
+              </select>
             </div>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 28 }}>
-              <button className="btn-secondary" onClick={() => setShowModal(false)}>Cancelar</button>
-              <button className="btn-primary" onClick={handleSave}>{editId ? 'Salvar alterações' : 'Cadastrar'}</button>
+          </div>
+
+          {/* Tabela */}
+          <div
+            className="card"
+            style={{ overflow: 'hidden' }}
+          >
+            {paginated.length === 0 ? (
+              <EmptyState
+                icon="🚗"
+                title="Nenhum veículo encontrado"
+                description="Tente ajustar os filtros de busca."
+              />
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                  }}
+                >
+                  <thead>
+                    <tr
+                      style={{
+                        background: '#F8FAFC',
+                        borderBottom: '1px solid #E2E8F0',
+                      }}
+                    >
+                      {[
+                        'Veículo',
+                        'Placa',
+                        'Categoria',
+                        'Ano',
+                        'Km',
+                        'Diária',
+                        'Status',
+                        'Ações',
+                      ].map(h => (
+                        <th
+                          key={h}
+                          style={{
+                            padding: '12px 16px',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: '#64748B',
+                            textAlign: 'left',
+                            whiteSpace: 'nowrap',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {paginated.map(v => {
+                      const categoria = buscarCategoria(
+                        v.categoria_veiculo_id
+                      );
+
+                      const situacao = statusVeiculo(
+                        v.veiculo_status
+                      );
+
+                      return (
+                        <tr
+                          key={v.veiculo_id}
+                          className="table-row"
+                          style={{
+                            borderBottom: '1px solid #F1F5F9',
+                          }}
+                        >
+                          <td style={cellStyle}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 24,
+                                  background: '#F1F5F9',
+                                  borderRadius: 8,
+                                  padding: 8,
+                                }}
+                              >
+                                🚗
+                              </span>
+
+                              <div>
+                                <div
+                                  style={{
+                                    fontWeight: 700,
+                                    fontSize: 14,
+                                    color: '#1F2937',
+                                  }}
+                                >
+                                  {v.veiculo_marca}{' '}
+                                  {v.veiculo_modelo}
+                                </div>
+
+                                <div
+                                  style={{
+                                    fontSize: 12,
+                                    color: '#94A3B8',
+                                  }}
+                                >
+                                  {v.veiculo_cor ||
+                                    'Cor não informada'}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td style={cellStyle}>
+                            <span
+                              style={{
+                                fontFamily: 'monospace',
+                                fontWeight: 600,
+                                background: '#F1F5F9',
+                                padding: '3px 8px',
+                                borderRadius: 4,
+                              }}
+                            >
+                              {v.veiculo_placa}
+                            </span>
+                          </td>
+
+                          <td style={cellStyle}>
+                            {categoria?.categoria_veiculo_nome ||
+                              'Não identificada'}
+                          </td>
+
+                          <td style={cellStyle}>
+                            {v.veiculo_ano_fabricacao}/
+                            {v.veiculo_ano_modelo}
+                          </td>
+
+                          <td style={cellStyle}>
+                            {v.veiculo_quilometragem.toLocaleString(
+                              'pt-BR'
+                            )}{' '}
+                            km
+                          </td>
+
+                          <td
+                            style={{
+                              ...cellStyle,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {fmtCurrency(
+                              categoria?.categoria_veiculo_valor_diaria
+                            )}
+                          </td>
+
+                          <td style={cellStyle}>
+                            <span
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: 20,
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: situacao.color,
+                                background: situacao.background,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {situacao.label}
+                            </span>
+                          </td>
+
+                          <td style={cellStyle}>
+                            <button
+                              className="btn-secondary"
+                              style={{ fontSize: 12 }}
+                              onClick={() => {
+                                setSelectedVehicle(v);
+                                setNewMileage(
+                                  String(v.veiculo_quilometragem)
+                                );
+                                setActionError('');
+                                setSuccess('');
+                              }}
+                            >
+                              Atualizar km
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div style={{ padding: '0 16px' }}>
+              <Pagination
+                page={page}
+                total={filtered.length}
+                perPage={perPage}
+                onChange={setPage}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Modal de cadastro de veículo */}
+      {showAddModal && (
+        <div className="vehicle-modal-overlay">
+          <div
+            className="card vehicle-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-vehicle-title"
+            style={{ maxWidth: 640 }}
+          >
+            <h2
+              id="add-vehicle-title"
+              style={{
+                fontSize: 20,
+                fontWeight: 800,
+                color: '#1F2937',
+                marginBottom: 20,
+              }}
+            >
+              Cadastrar veículo
+            </h2>
+
+            <div className="vehicle-form-grid">
+              {renderField('Placa', 'placa', 'text', 10)}
+              {renderField('Marca', 'marca', 'text', 60)}
+              {renderField('Modelo', 'modelo', 'text', 80)}
+              {renderField('Cor', 'cor', 'text', 45)}
+
+              <div>
+                <label
+                  className="form-label"
+                  htmlFor="vehicle-category"
+                >
+                  Categoria
+                </label>
+
+                <select
+                  id="vehicle-category"
+                  className="form-input"
+                  value={form.categoria}
+                  disabled={savingVehicle}
+                  onChange={e =>
+                    atualizarCampo('categoria', e.target.value)
+                  }
+                >
+                  <option value="">
+                    Selecione uma categoria
+                  </option>
+
+                  {activeCategories.map(c => (
+                    <option
+                      key={c.categoria_veiculo_id}
+                      value={c.categoria_veiculo_id}
+                    >
+                      {c.categoria_veiculo_nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  className="form-label"
+                  htmlFor="vehicle-daily-rate"
+                >
+                  Valor da diária
+                </label>
+
+                <input
+                  id="vehicle-daily-rate"
+                  className="form-input"
+                  value={fmtCurrency(
+                    buscarCategoria(form.categoria)
+                      ?.categoria_veiculo_valor_diaria
+                  )}
+                  readOnly
+                  style={{ background: '#F8FAFC' }}
+                />
+              </div>
+
+              {renderField(
+                'Ano de fabricação',
+                'anoFabricacao',
+                'number'
+              )}
+
+              {renderField(
+                'Ano do modelo',
+                'anoModelo',
+                'number'
+              )}
+
+              {renderField(
+                'Quilometragem (km)',
+                'quilometragem',
+                'number'
+              )}
+
+              <div>
+                <label
+                  className="form-label"
+                  htmlFor="vehicle-initial-status"
+                >
+                  Status inicial
+                </label>
+
+                <input
+                  id="vehicle-initial-status"
+                  className="form-input"
+                  value="Inativo"
+                  readOnly
+                  style={{ background: '#F8FAFC' }}
+                />
+              </div>
+            </div>
+
+            <p
+              style={{
+                fontSize: 13,
+                color: '#64748B',
+                marginTop: 16,
+              }}
+            >
+              O veículo será cadastrado como inativo.
+              A ativação ainda não está disponível.
+            </p>
+
+            {formError && (
+              <p
+                role="alert"
+                style={{
+                  color: '#DC2626',
+                  fontSize: 13,
+                  marginTop: 16,
+                }}
+              >
+                {formError}
+              </p>
+            )}
+
+            <div className="vehicle-modal-actions">
+              <button
+                className="btn-secondary"
+                disabled={savingVehicle}
+                onClick={() => {
+                  setShowAddModal(false);
+                  setFormError('');
+                }}
+              >
+                Cancelar
+              </button>
+
+              <button
+                className="btn-primary"
+                disabled={savingVehicle}
+                onClick={() => void cadastrarVeiculo()}
+              >
+                {savingVehicle
+                  ? 'Cadastrando...'
+                  : 'Cadastrar veículo'}
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      <Modal
-        open={!!inactivateId}
-        title="Inativar veículo"
-        message="Tem certeza que deseja inativar este veículo? Ele ficará indisponível para novas reservas."
-        confirmLabel="Inativar"
-        variant="danger"
-        onConfirm={handleInactivate}
-        onCancel={() => setInactivateId(null)}
-      />
+      {/* Modal de atualização de quilometragem */}
+      {selectedVehicle && (
+        <div className="vehicle-modal-overlay">
+          <div
+            className="card vehicle-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mileage-title"
+            style={{ maxWidth: 440 }}
+          >
+            <h2
+              id="mileage-title"
+              style={{
+                fontSize: 20,
+                fontWeight: 800,
+                color: '#1F2937',
+                marginBottom: 8,
+              }}
+            >
+              Atualizar quilometragem
+            </h2>
+
+            <p
+              style={{
+                fontSize: 14,
+                color: '#64748B',
+                marginBottom: 20,
+              }}
+            >
+              {selectedVehicle.veiculo_marca}{' '}
+              {selectedVehicle.veiculo_modelo}
+              {' · '}
+              {selectedVehicle.veiculo_placa}
+            </p>
+
+            <label
+              className="form-label"
+              htmlFor="current-mileage"
+            >
+              Quilometragem atual
+            </label>
+
+            <input
+              id="current-mileage"
+              className="form-input"
+              value={`${selectedVehicle.veiculo_quilometragem.toLocaleString(
+                'pt-BR'
+              )} km`}
+              readOnly
+              style={{
+                marginBottom: 16,
+                background: '#F8FAFC',
+              }}
+            />
+
+            <label
+              className="form-label"
+              htmlFor="new-mileage"
+            >
+              Nova quilometragem (km)
+            </label>
+
+            <input
+              id="new-mileage"
+              className="form-input"
+              type="number"
+              min={selectedVehicle.veiculo_quilometragem}
+              step="1"
+              value={newMileage}
+              disabled={savingMileage}
+              onChange={e => setNewMileage(e.target.value)}
+              placeholder="Digite a nova quilometragem"
+            />
+
+            {actionError && (
+              <p
+                role="alert"
+                style={{
+                  color: '#DC2626',
+                  fontSize: 13,
+                  marginTop: 16,
+                }}
+              >
+                {actionError}
+              </p>
+            )}
+
+            <div className="vehicle-modal-actions">
+              <button
+                className="btn-secondary"
+                disabled={savingMileage}
+                onClick={() => {
+                  setSelectedVehicle(null);
+                  setActionError('');
+                }}
+              >
+                Cancelar
+              </button>
+
+              <button
+                className="btn-primary"
+                disabled={savingMileage}
+                onClick={() => void salvarQuilometragem()}
+              >
+                {savingMileage
+                  ? 'Salvando...'
+                  : 'Salvar alteração'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
-        @media (max-width: 640px) { .vehicle-stats { grid-template-columns: repeat(2, 1fr) !important; } }
+        .vehicle-modal-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(15, 23, 42, 0.55);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          z-index: 1000;
+        }
+
+        .vehicle-modal {
+          width: 100%;
+          max-height: 90vh;
+          overflow-y: auto;
+          padding: 28px;
+          background: #fff;
+        }
+
+        .vehicle-form-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 16px;
+        }
+
+        .vehicle-modal-actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+          margin-top: 24px;
+          flex-wrap: wrap;
+        }
+
+        @media (max-width: 900px) {
+          .vehicle-stats {
+            grid-template-columns: repeat(2, 1fr) !important;
+          }
+        }
+
+        @media (max-width: 480px) {
+          .vehicle-stats {
+            grid-template-columns: 1fr !important;
+          }
+
+          .vehicle-form-grid {
+            grid-template-columns: 1fr;
+          }
+        }
       `}</style>
     </div>
   );
