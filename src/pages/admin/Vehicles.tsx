@@ -237,8 +237,8 @@ const [categoryFormError, setCategoryFormError] = useState('');
       veiculo_cor: cor || undefined,
       veiculo_quilometragem: quilometragem,
 
-      // Único código de status confirmado no backend.
-      veiculo_status: 0,
+      // Na Frota, 0 é inativo. O 1 para disponível ainda precisa ser confirmado com o time da Frota.
+      veiculo_status: 1,
     };
 
     setSavingVehicle(true);
