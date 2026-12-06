@@ -1,211 +1,887 @@
-import { useState } from 'react';
-import { billings } from '../../data/mock';
+import { useEffect, useState } from 'react';
+import {
+  cobrancasApi,
+  type CobrancaApi,
+  type PagamentoApi,
+  type ItemCobrancaApi,
+} from '../../services/cobrancas';
+import { statusDaCobranca } from '../../services/status';
 import type { BillingStatus } from '../../data/mock';
 import { BillingBadge } from '../../components/Badge';
 import EmptyState from '../../components/EmptyState';
 
-const fmtCurrency = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const paymentMethods = ['PIX', 'Cartão de crédito', 'Cartão de débito', 'Dinheiro'];
+const fmtCurrency = (valor: string | number | null): string => {
+  if (valor === null) return '—';
 
+  const numero = Number(valor);
+
+  if (!Number.isFinite(numero)) return '—';
+
+  return numero.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+};
+
+const fmtDate = (valor: string | null): string => {
+  if (!valor) return '—';
+
+  const data = new Date(valor);
+
+  if (Number.isNaN(data.getTime())) return '—';
+
+  return data.toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+};
 export default function Billing() {
-  const [list, setList] = useState(billings);
+  const [list, setList] = useState<CobrancaApi[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<BillingStatus | 'all'>('all');
   const [selected, setSelected] = useState<string | null>(null);
-  const [payModal, setPayModal] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState('PIX');
+
+  const [pagamentos, setPagamentos] = useState<PagamentoApi[]>([]);
+  const [itens, setItens] = useState<ItemCobrancaApi[]>([]);
+
+  const [loadingDetalhes, setLoadingDetalhes] = useState(false);
+  const [erroPagamentos, setErroPagamentos] = useState<string | null>(null);
+  const [erroItens, setErroItens] = useState<string | null>(null);
+
+  async function carregarDados() {
+    setLoading(true);
+    setError(null);
+    setSelected(null);
+
+    try {
+      const dados = await cobrancasApi.listar();
+      setList(dados);
+    } catch (erro) {
+      setList([]);
+      setError(
+        erro instanceof Error
+          ? erro.message
+          : 'Não foi possível carregar as cobranças.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void carregarDados();
+  }, []);
+
+  function obterStatus(status: number): BillingStatus | null {
+    try {
+      return statusDaCobranca(status);
+    } catch {
+      return null;
+    }
+  }
 
   const filtered = list.filter(b => {
-    if (statusFilter !== 'all' && b.status !== statusFilter) return false;
-    if (search && !`${b.customer.name} ${b.id} ${b.reservationId}`.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
+    const status = obterStatus(b.cobranca_status);
+
+    if (statusFilter !== 'all' && status !== statusFilter) {
+      return false;
+    }
+
+    const termo = search.trim().toLowerCase();
+
+    return `${b.cobranca_id} ${b.reserva_id}`
+      .toLowerCase()
+      .includes(termo);
   });
 
-  const selectedBill = list.find(b => b.id === selected);
+  const selectedBill = list.find(
+    b => b.cobranca_id === selected
+  );
+    useEffect(() => {
+    let ativo = true;
 
-  const totalPending = list.filter(b => b.status === 'pending').reduce((s, b) => s + b.total, 0);
-  const totalReceived = list.filter(b => b.status === 'paid').reduce((s, b) => s + b.total, 0);
-  const countPending = list.filter(b => b.status === 'pending').length;
-  const countPaid = list.filter(b => b.status === 'paid').length;
+    setPagamentos([]);
+    setItens([]);
+    setErroPagamentos(null);
+    setErroItens(null);
+    setLoadingDetalhes(false);
+
+    if (!selected) return;
+
+    const cobrancaId = selected;
+
+    async function carregarDetalhes() {
+      setLoadingDetalhes(true);
+
+      const [resultadoPagamentos, resultadoItens] =
+        await Promise.allSettled([
+          cobrancasApi.listarPagamentosPorCobranca(cobrancaId),
+          cobrancasApi.listarItensPorCobranca(cobrancaId),
+        ]);
+
+      if (!ativo) return;
+
+      if (resultadoPagamentos.status === 'fulfilled') {
+        setPagamentos(resultadoPagamentos.value);
+      } else {
+        setErroPagamentos(
+          'Não foi possível carregar os pagamentos.'
+        );
+      }
+
+      if (resultadoItens.status === 'fulfilled') {
+        setItens(resultadoItens.value);
+      } else {
+        setErroItens(
+          'Não foi possível carregar os itens da cobrança.'
+        );
+      }
+
+      setLoadingDetalhes(false);
+    }
+
+    void carregarDetalhes();
+
+    return () => {
+      ativo = false;
+    };
+  }, [selected]);
+
+  const totalGeral = list.reduce(
+    (soma, b) => soma + Math.round(Number(b.cobranca_valor_total) * 100),
+    0
+  ) / 100;
+
+  const totalPending = list
+    .filter(b => b.cobranca_status === 0)
+    .reduce(
+      (soma, b) => soma + Math.round(Number(b.cobranca_valor_total) * 100),
+      0
+    ) / 100;
+
+  const totalPaid = list
+    .filter(b => b.cobranca_status === 1)
+    .reduce(
+      (soma, b) => soma + Math.round(Number(b.cobranca_valor_total) * 100),
+      0
+    ) / 100;
 
   const stats = [
-    { label: 'Relatório Anual', value: fmtCurrency(totalPending), color: '#B45309', bg: '#FEF3C7' },
-    { label: 'Relatório Mensal', value: fmtCurrency(totalReceived), color: '#15803D', bg: '#DCFCE7' },
-    { label: 'Cobranças pendentes', value: String(countPending), color: '#B45309', bg: '#FEF3C7' },
-    { label: 'Cobranças pagas', value: String(countPaid), color: '#15803D', bg: '#DCFCE7' },
+    {
+      label: 'Total de cobranças',
+      value: String(list.length),
+      color: '#1E3A5F',
+    },
+    {
+      label: 'Valor total das cobranças',
+      value: fmtCurrency(totalGeral),
+      color: '#1E3A5F',
+    },
+    {
+      label: 'Valor das cobranças pendentes',
+      value: fmtCurrency(totalPending),
+      color: '#B45309',
+    },
+    {
+      label: 'Valor das cobranças pagas',
+      value: fmtCurrency(totalPaid),
+      color: '#15803D',
+    },
   ];
-
-  function handlePay() {
-    if (!payModal) return;
-    setList(l => l.map(b => b.id === payModal ? { ...b, status: 'paid' as BillingStatus, paymentMethod: payMethod } : b));
-    setPayModal(null);
-  }
 
   return (
     <div style={{ padding: '32px 32px 64px' }}>
-      <div style={{ marginBottom: 28 }}>
-        <h1 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 26, fontWeight: 800, color: '#1F2937', marginBottom: 4 }}>Gestão de Cobranças</h1>
-        <p style={{ fontSize: 14, color: '#64748B' }}>Controle financeiro das locações</p>
+            <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 28
+      }}>
+        <div>
+          <h1 style={{
+            fontFamily: "'Plus Jakarta Sans', sans-serif",
+            fontSize: 26,
+            fontWeight: 800,
+            color: '#1F2937',
+            marginBottom: 4
+          }}>
+            Gestão de Cobranças
+          </h1>
+
+          <p style={{ fontSize: 14, color: '#64748B' }}>
+            Controle financeiro das locações
+          </p>
+        </div>
+
+        <button
+          className="btn-secondary"
+          onClick={() => void carregarDados()}
+          disabled={loading}
+        >
+          {loading ? 'Carregando...' : 'Atualizar'}
+        </button>
       </div>
 
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 28 }} className="billing-stats">
+           {/* Stats */}
+      <div
+        className="billing-stats"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: 16,
+          marginBottom: 12
+        }}
+      >
         {stats.map(s => (
-          <div key={s.label} className="stat-card" style={{ padding: 20 }}>
-            <div style={{ fontFamily: "'Plus Jakarta Sans'", fontSize: 22, fontWeight: 800, color: s.color, marginBottom: 4 }}>{s.value}</div>
-            <div style={{ fontSize: 13, color: '#64748B', fontWeight: 500 }}>{s.label}</div>
+          <div
+            key={s.label}
+            className="stat-card"
+            style={{ padding: 20 }}
+          >
+            <div style={{
+              fontFamily: "'Plus Jakarta Sans'",
+              fontSize: 22,
+              fontWeight: 800,
+              color: s.color,
+              marginBottom: 4
+            }}>
+              {loading || error ? '—' : s.value}
+            </div>
+
+            <div style={{
+              fontSize: 13,
+              color: '#64748B',
+              fontWeight: 500
+            }}>
+              {s.label}
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="card" style={{ padding: 20, marginBottom: 24 }}>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ flex: 1, minWidth: 200, position: 'relative' }}>
-            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }}><circle cx="11" cy="11" r="8" stroke="currentColor" strokeWidth="2"/><path d="m21 21-4.35-4.35" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
-            <input className="form-input" placeholder="Buscar por cliente ou ID..." value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 38 }} />
+      <p style={{
+        fontSize: 12,
+        color: '#64748B',
+        marginBottom: 24
+      }}>
+        Indicadores referentes às cobranças não excluídas.
+        Os valores pendentes não descontam pagamentos parciais.
+      </p>
+
+            {/* Filters */}
+      <div className="card" style={{
+        padding: 20,
+        marginBottom: 24
+      }}>
+        <div style={{
+          display: 'flex',
+          gap: 12,
+          flexWrap: 'wrap',
+          alignItems: 'center'
+        }}>
+          <div style={{
+            flex: 1,
+            minWidth: 200,
+            position: 'relative'
+          }}>
+            <input
+              className="form-input"
+              placeholder="Buscar por ID da cobrança ou reserva..."
+              aria-label="Buscar cobrança ou reserva"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              disabled={loading || !!error}
+            />
           </div>
-          <select className="form-input" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)} style={{ appearance: 'none', cursor: 'pointer', width: 'auto' }}>
+
+          <select
+            className="form-input"
+            aria-label="Filtrar por status"
+            value={statusFilter}
+            onChange={e =>
+              setStatusFilter(
+                e.target.value as typeof statusFilter
+              )
+            }
+            disabled={loading || !!error}
+            style={{
+              cursor: 'pointer',
+              width: 'auto'
+            }}
+          >
             <option value="all">Todos os status</option>
             <option value="pending">Pendente</option>
             <option value="paid">Paga</option>
-            <option value="cancelled">Cancelada</option>
-            <option value="failed">Falhou</option>
           </select>
         </div>
       </div>
 
-      {/* Table */}
+            {/* Table */}
       <div className="card" style={{ overflow: 'hidden' }}>
-        {filtered.length === 0 ? (
-          <EmptyState icon="💰" title="Nenhuma cobrança encontrada" description="Tente ajustar os filtros." />
+        {loading ? (
+          <div style={{ padding: 32, textAlign: 'center' }}>
+            Carregando cobranças...
+          </div>
+        ) : error ? (
+          <div style={{ padding: 32, textAlign: 'center' }}>
+            <p style={{ color: '#DC2626', marginBottom: 16 }}>
+              {error}
+            </p>
+
+            <button
+              className="btn-secondary"
+              onClick={() => void carregarDados()}
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon="💰"
+            title="Nenhuma cobrança encontrada"
+            description={
+              list.length === 0
+                ? 'Não existem cobranças disponíveis.'
+                : 'Tente ajustar os filtros.'
+            }
+          />
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <table style={{
+              width: '100%',
+              borderCollapse: 'collapse'
+            }}>
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                  {['ID', 'Reserva', 'Cliente', 'Valor base', 'Taxas', 'Desconto', 'Total', 'Status', 'Ações'].map(h => (
-                    <th key={h} style={{ padding: '12px 16px', fontSize: 12, fontWeight: 700, color: '#64748B', textAlign: 'left', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</th>
+                <tr style={{
+                  background: '#F8FAFC',
+                  borderBottom: '1px solid #E2E8F0'
+                }}>
+                  {[
+                    'ID',
+                    'Reserva',
+                    'Valor base',
+                    'Adicionais',
+                    'Desconto',
+                    'Total',
+                    'Status',
+                    'Ações'
+                  ].map(h => (
+                    <th
+                      key={h}
+                      style={{
+                        padding: '12px 16px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#64748B',
+                        textAlign: 'left',
+                        whiteSpace: 'nowrap',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em'
+                      }}
+                    >
+                      {h}
+                    </th>
                   ))}
                 </tr>
               </thead>
+
               <tbody>
-                {filtered.map((b, i) => (
-                  <tr key={b.id} className="table-row" style={{ borderBottom: i < filtered.length - 1 ? '1px solid #F1F5F9' : 'none' }}>
-                    <td style={{ padding: '14px 16px' }}>
-                      <button onClick={() => setSelected(b.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: "'Plus Jakarta Sans'", fontWeight: 800, fontSize: 13, color: '#0EA5E9' }}>{b.id}</button>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, fontWeight: 600, color: '#374151' }}>{b.reservationId}</td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: '#1F2937' }}>{b.customer.name}</div>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: '#374151' }}>{fmtCurrency(b.dailyValue)}</td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: b.lateFee + b.additionalFees > 0 ? '#DC2626' : '#374151' }}>
-                      {fmtCurrency(b.lateFee + b.additionalFees)}
-                    </td>
-                    <td style={{ padding: '14px 16px', fontSize: 13, color: b.discounts > 0 ? '#16A34A' : '#374151' }}>
-                      {b.discounts > 0 ? `-${fmtCurrency(b.discounts)}` : '-'}
-                    </td>
-                    <td style={{ padding: '14px 16px', fontSize: 14, fontWeight: 800, color: '#1E3A5F' }}>{fmtCurrency(b.total)}</td>
-                    <td style={{ padding: '14px 16px' }}><BillingBadge status={b.status} /></td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button onClick={() => setSelected(b.id)} style={{ padding: '5px 10px', border: '1px solid #E2E8F0', background: '#fff', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 500, color: '#374151' }}>Detalhes</button>
-                        {b.status === 'pending' && (
-                          <button onClick={() => setPayModal(b.id)} style={{ padding: '5px 10px', border: '1px solid #BBF7D0', background: '#F0FDF4', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#15803D' }}>Registrar pagamento</button>
+                {filtered.map((b, i) => {
+                  const status = obterStatus(b.cobranca_status);
+
+                  return (
+                    <tr
+                      key={b.cobranca_id}
+                      className="table-row"
+                      style={{
+                        borderBottom:
+                          i < filtered.length - 1
+                            ? '1px solid #F1F5F9'
+                            : 'none'
+                      }}
+                    >
+                      <td style={{ padding: '14px 16px' }}>
+                        <button
+                          onClick={() => setSelected(b.cobranca_id)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer',
+                            fontWeight: 800,
+                            fontSize: 13,
+                            color: '#0EA5E9'
+                          }}
+                        >
+                          #{b.cobranca_id}
+                        </button>
+                      </td>
+
+                      <td style={{
+                        padding: '14px 16px',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: '#374151'
+                      }}>
+                        #{b.reserva_id}
+                      </td>
+
+                      <td style={{
+                        padding: '14px 16px',
+                        fontSize: 13,
+                        color: '#374151'
+                      }}>
+                        {fmtCurrency(b.cobranca_valor_base)}
+                      </td>
+
+                      <td style={{
+                        padding: '14px 16px',
+                        fontSize: 13,
+                        color: '#374151'
+                      }}>
+                        {fmtCurrency(b.cobranca_valor_adicional)}
+                      </td>
+
+                      <td style={{
+                        padding: '14px 16px',
+                        fontSize: 13,
+                        color: '#15803D'
+                      }}>
+                        {fmtCurrency(b.cobranca_valor_desconto)}
+                      </td>
+
+                      <td style={{
+                        padding: '14px 16px',
+                        fontSize: 14,
+                        fontWeight: 800,
+                        color: '#1E3A5F'
+                      }}>
+                        {fmtCurrency(b.cobranca_valor_total)}
+                      </td>
+
+                      <td style={{ padding: '14px 16px' }}>
+                        {status ? (
+                          <BillingBadge status={status} />
+                        ) : (
+                          <span style={{
+                            fontSize: 12,
+                            color: '#64748B'
+                          }}>
+                            Desconhecido ({b.cobranca_status})
+                          </span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td style={{ padding: '14px 16px' }}>
+                        <button
+                          onClick={() => setSelected(b.cobranca_id)}
+                          style={{
+                            padding: '5px 10px',
+                            border: '1px solid #E2E8F0',
+                            background: '#fff',
+                            borderRadius: 6,
+                            cursor: 'pointer',
+                            fontSize: 12,
+                            fontWeight: 500,
+                            color: '#374151'
+                          }}
+                        >
+                          Detalhes
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
 
-      {/* Detail drawer */}
+            {/* Detail drawer */}
       {selectedBill && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 500, display: 'flex', justifyContent: 'flex-end' }}>
-          <div style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(2px)' }} onClick={() => setSelected(null)} />
-          <div style={{ position: 'relative', width: '100%', maxWidth: 460, background: '#fff', height: '100vh', overflow: 'auto', padding: 32, boxShadow: '-8px 0 32px rgba(0,0,0,0.12)' }} className="slide-in">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-              <h2 style={{ fontFamily: "'Plus Jakarta Sans'", fontSize: 20, fontWeight: 800, color: '#1F2937' }}>Cobrança {selectedBill.id}</h2>
-              <button onClick={() => setSelected(null)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748B' }}>
-                <svg width="20" height="20" fill="none" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 500,
+          display: 'flex',
+          justifyContent: 'flex-end'
+        }}>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(15,23,42,0.4)',
+              backdropFilter: 'blur(2px)'
+            }}
+            onClick={() => setSelected(null)}
+          />
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="billing-detail-title"
+            className="slide-in"
+            style={{
+              position: 'relative',
+              width: '100%',
+              maxWidth: 460,
+              background: '#fff',
+              height: '100vh',
+              overflow: 'auto',
+              padding: 32,
+              boxShadow: '-8px 0 32px rgba(0,0,0,0.12)'
+            }}
+          >
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 24
+            }}>
+              <h2
+                id="billing-detail-title"
+                style={{
+                  fontFamily: "'Plus Jakarta Sans'",
+                  fontSize: 20,
+                  fontWeight: 800,
+                  color: '#1F2937'
+                }}
+              >
+                Cobrança #{selectedBill.cobranca_id}
+              </h2>
+
+              <button
+                aria-label="Fechar detalhes"
+                onClick={() => setSelected(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#64748B',
+                  fontSize: 24
+                }}
+              >
+                ×
               </button>
             </div>
-            <div style={{ marginBottom: 20 }}><BillingBadge status={selectedBill.status} /></div>
-            {selectedBill.paymentMethod && (
-              <div style={{ fontSize: 13, color: '#64748B', marginBottom: 16 }}>Pago via <strong style={{ color: '#1F2937' }}>{selectedBill.paymentMethod}</strong></div>
-            )}
 
+            <div style={{ marginBottom: 24 }}>
+              {(() => {
+                const status = obterStatus(
+                  selectedBill.cobranca_status
+                );
+
+                return status ? (
+                  <BillingBadge status={status} />
+                ) : (
+                  <span>
+                    Status desconhecido ({selectedBill.cobranca_status})
+                  </span>
+                );
+              })()}
+            </div>
+
+            {/* Informações gerais */}
             <section style={{ marginBottom: 24 }}>
-              <h3 style={{ fontSize: 12, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>Cliente</h3>
-              <div style={{ fontSize: 14, fontWeight: 700, color: '#1F2937', marginBottom: 2 }}>{selectedBill.customer.name}</div>
-              <div style={{ fontSize: 13, color: '#64748B' }}>{selectedBill.customer.email}</div>
+              <h3 style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                marginBottom: 12
+              }}>
+                Informações gerais
+              </h3>
+
+              {[
+                {
+                  label: 'Reserva vinculada',
+                  value: `#${selectedBill.reserva_id}`
+                },
+                {
+                  label: 'Criada em',
+                  value: fmtDate(selectedBill.cobranca_criado)
+                },
+                {
+                  label: 'Atualizada em',
+                  value: fmtDate(selectedBill.cobranca_atualizado)
+                }
+              ].map(item => (
+                <div
+                  key={item.label}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 0',
+                    fontSize: 13,
+                    borderBottom: '1px solid #F1F5F9'
+                  }}
+                >
+                  <span style={{ color: '#64748B' }}>
+                    {item.label}
+                  </span>
+
+                  <strong style={{ color: '#374151' }}>
+                    {item.value}
+                  </strong>
+                </div>
+              ))}
             </section>
 
-            <section>
-              <h3 style={{ fontSize: 12, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>Composição da cobrança</h3>
-              <div style={{ border: '1px solid #E2E8F0', borderRadius: 10, overflow: 'hidden' }}>
+            {/* Composição financeira */}
+            <section style={{ marginBottom: 24 }}>
+              <h3 style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                marginBottom: 12
+              }}>
+                Composição da cobrança
+              </h3>
+
+              <div style={{
+                border: '1px solid #E2E8F0',
+                borderRadius: 10,
+                overflow: 'hidden'
+              }}>
                 {[
-                  { label: `Diárias (${selectedBill.reservation.days} dias)`, value: selectedBill.dailyValue, color: '#1F2937' },
-                  { label: 'Multa por atraso', value: selectedBill.lateFee, color: selectedBill.lateFee > 0 ? '#DC2626' : '#94A3B8' },
-                  { label: 'Danos', value: selectedBill.damages, color: selectedBill.damages > 0 ? '#DC2626' : '#94A3B8' },
-                  { label: 'Taxas adicionais', value: selectedBill.additionalFees, color: selectedBill.additionalFees > 0 ? '#DC2626' : '#94A3B8' },
-                  { label: 'Descontos', value: -selectedBill.discounts, color: selectedBill.discounts > 0 ? '#16A34A' : '#94A3B8' },
-                ].map((item, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid #F1F5F9', fontSize: 13 }}>
-                    <span style={{ color: '#374151' }}>{item.label}</span>
-                    <span style={{ fontWeight: 600, color: item.color }}>{item.value !== 0 ? fmtCurrency(Math.abs(item.value)) : '-'}</span>
+                  {
+                    label: 'Valor base',
+                    value: selectedBill.cobranca_valor_base,
+                    color: '#374151'
+                  },
+                  {
+                    label: 'Adicionais',
+                    value: selectedBill.cobranca_valor_adicional,
+                    color: '#374151'
+                  },
+                  {
+                    label: 'Descontos',
+                    value: selectedBill.cobranca_valor_desconto,
+                    color: '#15803D'
+                  }
+                ].map(item => (
+                  <div
+                    key={item.label}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '12px 16px',
+                      borderBottom: '1px solid #F1F5F9',
+                      fontSize: 13
+                    }}
+                  >
+                    <span>{item.label}</span>
+
+                    <strong style={{ color: item.color }}>
+                      {fmtCurrency(item.value)}
+                    </strong>
                   </div>
                 ))}
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 16px', background: '#F8FAFC' }}>
-                  <span style={{ fontFamily: "'Plus Jakarta Sans'", fontWeight: 800, fontSize: 15, color: '#1E3A5F' }}>TOTAL</span>
-                  <span style={{ fontFamily: "'Plus Jakarta Sans'", fontWeight: 800, fontSize: 15, color: '#1E3A5F' }}>{fmtCurrency(selectedBill.total)}</span>
+
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  padding: '14px 16px',
+                  background: '#F8FAFC',
+                  fontWeight: 800,
+                  color: '#1E3A5F'
+                }}>
+                  <span>TOTAL</span>
+
+                  <span>
+                    {fmtCurrency(selectedBill.cobranca_valor_total)}
+                  </span>
                 </div>
               </div>
             </section>
 
-            {selectedBill.status === 'pending' && (
-              <button className="btn-primary" onClick={() => { setPayModal(selectedBill.id); setSelected(null); }} style={{ width: '100%', justifyContent: 'center', marginTop: 24 }}>
-                Registrar pagamento
-              </button>
-            )}
+            {/* Pagamentos */}
+            <section style={{ marginBottom: 24 }}>
+              <h3 style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                marginBottom: 12
+              }}>
+                Pagamentos registrados
+              </h3>
+
+              {loadingDetalhes ? (
+                <p>Carregando pagamentos...</p>
+              ) : erroPagamentos ? (
+                <p style={{ color: '#DC2626', fontSize: 13 }}>
+                  {erroPagamentos}
+                </p>
+              ) : pagamentos.length === 0 ? (
+                <p style={{ color: '#64748B', fontSize: 13 }}>
+                  Nenhum pagamento encontrado.
+                </p>
+              ) : (
+                pagamentos.map(p => (
+                  <div
+                    key={p.pagamento_id}
+                    style={{
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 10,
+                      padding: 14,
+                      marginBottom: 10,
+                      fontSize: 13,
+                      lineHeight: 1.8
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      marginBottom: 8
+                    }}>
+                      <strong>
+                        Pagamento #{p.pagamento_id}
+                      </strong>
+
+                      <strong style={{ color: '#1E3A5F' }}>
+                        {fmtCurrency(p.pagamento_valor)}
+                      </strong>
+                    </div>
+
+                    <div>
+                      Usuário: {p.usuario_id ?? '—'}
+                    </div>
+
+                    <div>
+                      Forma (código): {p.pagamento_forma ?? '—'}
+                    </div>
+
+                    <div>
+                      Status (código): {p.pagamento_status ?? '—'}
+                    </div>
+
+                    <div>
+                      Pago em: {fmtDate(p.pagamento_pago_em)}
+                    </div>
+
+                    <div>
+                      Registrado em: {fmtDate(p.pagamento_criado)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </section>
+
+            {/* Itens da cobrança */}
+            <section style={{ marginBottom: 24 }}>
+              <h3 style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                marginBottom: 12
+              }}>
+                Itens da cobrança
+              </h3>
+
+              {loadingDetalhes ? (
+                <p>Carregando itens...</p>
+              ) : erroItens ? (
+                <p style={{ color: '#DC2626', fontSize: 13 }}>
+                  {erroItens}
+                </p>
+              ) : itens.length === 0 ? (
+                <p style={{ color: '#64748B', fontSize: 13 }}>
+                  Nenhum item encontrado.
+                </p>
+              ) : (
+                itens.map(item => (
+                  <div
+                    key={item.item_cobranca_id}
+                    style={{
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 10,
+                      padding: 14,
+                      marginBottom: 10,
+                      fontSize: 13,
+                      lineHeight: 1.8
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      marginBottom: 8
+                    }}>
+                      <strong>
+                        Item #{item.item_cobranca_id}
+                      </strong>
+
+                      <strong style={{ color: '#1E3A5F' }}>
+                        {fmtCurrency(item.item_cobranca_valor_total)}
+                      </strong>
+                    </div>
+
+                    <div>
+                      Descrição: {item.item_cobranca_descricao ?? '—'}
+                    </div>
+
+                    <div>
+                      Tipo (código): {item.item_cobranca_tipo}
+                    </div>
+
+                    <div>
+                      Quantidade: {item.item_cobranca_quantidade ?? '—'}
+                    </div>
+
+                    <div>
+                      Valor unitário: {
+                        fmtCurrency(item.item_cobranca_valor_unitario)
+                      }
+                    </div>
+
+                    <div>
+                      Status (código): {item.item_cobranca_status ?? '—'}
+                    </div>
+
+                    <div>
+                      Criado em: {fmtDate(item.item_cobranca_criado)}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              <p style={{
+                fontSize: 12,
+                color: '#64748B',
+                marginTop: 12
+              }}>
+                Os itens são apresentados separadamente.
+                O total da cobrança é fornecido pelo backend.
+              </p>
+            </section>
+
+            <button
+              className="btn-secondary"
+              onClick={() => setSelected(null)}
+              style={{
+                width: '100%',
+                justifyContent: 'center'
+              }}
+            >
+              Fechar
+            </button>
           </div>
         </div>
       )}
 
-      {/* Payment modal */}
-      {payModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)' }} onClick={() => setPayModal(null)} />
-          <div className="card fade-in" style={{ position: 'relative', padding: 32, maxWidth: 400, width: '100%' }}>
-            <h3 style={{ fontFamily: "'Plus Jakarta Sans'", fontSize: 18, fontWeight: 800, color: '#1F2937', marginBottom: 20 }}>Registrar Pagamento</h3>
-            <div style={{ marginBottom: 24 }}>
-              <label className="form-label">Forma de pagamento</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                {paymentMethods.map(m => (
-                  <button key={m} onClick={() => setPayMethod(m)} style={{ padding: '10px 14px', border: `2px solid ${payMethod === m ? '#0EA5E9' : '#E2E8F0'}`, background: payMethod === m ? '#EFF6FF' : '#fff', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: payMethod === m ? '#0369A1' : '#374151', textAlign: 'center', transition: 'all 0.15s' }}>
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: 8, padding: 14, marginBottom: 24 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 800, color: '#0369A1' }}>
-                <span>Total a receber</span>
-                <span>{fmtCurrency(list.find(b => b.id === payModal)?.total ?? 0)}</span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-              <button className="btn-secondary" onClick={() => setPayModal(null)}>Cancelar</button>
-              <button className="btn-primary" onClick={handlePay}>Confirmar pagamento</button>
-            </div>
-          </div>
-        </div>
-      )}
+
 
       <style>{`
         @media (max-width: 640px) { .billing-stats { grid-template-columns: repeat(2, 1fr) !important; } }
