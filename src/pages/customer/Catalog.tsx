@@ -43,7 +43,8 @@ export default function Catalog() {
         veiculosApi.listarCategorias(),
       ]);
 
-      const dados = frota.map(veiculo => {
+      // Veículos inativos (veiculo_status 0) não aparecem para o cliente.
+      const dados = frota.filter(veiculo => veiculo.veiculo_status !== 0).map(veiculo => {
         const categoria = categorias.find(
           c => c.categoria_veiculo_id === veiculo.categoria_veiculo_id
         );
