@@ -15,7 +15,8 @@ const TIMEOUT_MS = 15000;
 
 export async function requisitar<T>(
   url: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  enviarToken: boolean = true
 ): Promise<T> {
   const headers = new Headers(init.headers);
 
@@ -23,11 +24,15 @@ export async function requisitar<T>(
     headers.set("Content-Type", "application/json");
   }
 
+  if (enviarToken) {
   const token = obterToken();
 
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+} else {
+  headers.delete("Authorization");
+}
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
 

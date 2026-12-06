@@ -7,4 +7,5 @@ export const URLS_SERVICOS = {
   frota: URL_GATEWAY,
   reserva: URL_GATEWAY,
   cobranca: URL_GATEWAY,
+  manutencao: URL_GATEWAY,
 };
