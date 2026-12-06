@@ -5,6 +5,7 @@ import type {
   VeiculoApi,
   CategoriaApi,
   CriarVeiculoDto,
+  CriarCategoriaDto,
 } from '../../services/veiculos';
 import EmptyState from '../../components/EmptyState';
 import Pagination from '../../components/Pagination';
@@ -18,6 +19,12 @@ const emptyForm = {
   anoModelo: '',
   cor: '',
   quilometragem: '0',
+};
+const emptyCategoryForm = {
+  nome: '',
+  descricao: '',
+  valorDiaria: '',
+  ativo: true,
 };
 
 function fmtCurrency(value: string | undefined) {
@@ -69,12 +76,31 @@ export default function Vehicles() {
   const [newMileage, setNewMileage] = useState('');
   const [savingMileage, setSavingMileage] = useState(false);
   const [actionError, setActionError] = useState('');
+  // Desativação de veículo
+const [vehicleToDeactivate, setVehicleToDeactivate] =
+  useState<VeiculoApi | null>(null);
+
+const [deactivatingVehicle, setDeactivatingVehicle] =
+  useState(false);
+
+const [deactivationError, setDeactivationError] =
+  useState('');
 
   // Cadastro de veículo
   const [showAddModal, setShowAddModal] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [savingVehicle, setSavingVehicle] = useState(false);
   const [formError, setFormError] = useState('');
+  // Cadastro de categoria
+const [showCategoryModal, setShowCategoryModal] = useState(false);
+
+const [categoryForm, setCategoryForm] = useState({
+  ...emptyCategoryForm,
+});
+
+const [savingCategory, setSavingCategory] = useState(false);
+
+const [categoryFormError, setCategoryFormError] = useState('');
 
   const perPage = 6;
 
@@ -242,7 +268,74 @@ export default function Vehicles() {
       setSavingVehicle(false);
     }
   }
+function abrirCadastroCategoria() {
+  setCategoryForm({ ...emptyCategoryForm });
+  setCategoryFormError('');
+  setSuccess('');
+  setShowCategoryModal(true);
+}
 
+async function cadastrarCategoria() {
+  if (savingCategory) return;
+
+  setCategoryFormError('');
+
+  const nome = categoryForm.nome.trim();
+  const descricao = categoryForm.descricao.trim();
+
+  const valorDiaria = categoryForm.valorDiaria
+    .trim()
+    .replace(',', '.');
+
+  if (!nome || nome.length > 100) {
+    setCategoryFormError(
+      'Informe um nome válido de até 100 caracteres.'
+    );
+    return;
+  }
+
+  if (descricao.length > 255) {
+    setCategoryFormError(
+      'A descrição deve possuir até 255 caracteres.'
+    );
+    return;
+  }
+
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(valorDiaria)) {
+    setCategoryFormError(
+      'Informe um valor de diária válido, com até duas casas decimais.'
+    );
+    return;
+  }
+
+  const dados: CriarCategoriaDto = {
+    categoria_veiculo_nome: nome,
+    categoria_veiculo_descricao: descricao || undefined,
+    categoria_veiculo_valor_diaria: valorDiaria,
+    categoria_veiculo_ativo: categoryForm.ativo,
+  };
+
+  setSavingCategory(true);
+
+  try {
+    await veiculosApi.cadastrarCategoria(dados);
+
+    setShowCategoryModal(false);
+    setCategoryForm({ ...emptyCategoryForm });
+
+    setSuccess('Categoria cadastrada com sucesso.');
+
+    await carregarDados();
+  } catch (err) {
+    setCategoryFormError(
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível cadastrar a categoria.'
+    );
+  } finally {
+    setSavingCategory(false);
+  }
+}
   async function salvarQuilometragem() {
     if (!selectedVehicle || savingMileage) return;
 
@@ -287,7 +380,46 @@ export default function Vehicles() {
       setSavingMileage(false);
     }
   }
+function abrirDesativacao(veiculo: VeiculoApi) {
+  if (veiculo.veiculo_status === 0) return;
 
+  setVehicleToDeactivate(veiculo);
+  setDeactivationError('');
+  setSuccess('');
+}
+
+async function desativarVeiculo() {
+  if (!vehicleToDeactivate || deactivatingVehicle) return;
+
+  if (vehicleToDeactivate.veiculo_status === 0) {
+    setDeactivationError('Este veículo já está inativo.');
+    return;
+  }
+
+  setDeactivatingVehicle(true);
+  setDeactivationError('');
+  setSuccess('');
+
+  try {
+    await veiculosApi.desativar(
+      vehicleToDeactivate.veiculo_id
+    );
+
+    setVehicleToDeactivate(null);
+
+    setSuccess('Veículo desativado com sucesso.');
+
+    await carregarDados();
+  } catch (err) {
+    setDeactivationError(
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível desativar o veículo.'
+    );
+  } finally {
+    setDeactivatingVehicle(false);
+  }
+}
   const statusDisponiveis = [
     ...new Set(list.map(v => v.veiculo_status)),
   ].sort((a, b) => a - b);
@@ -429,6 +561,13 @@ export default function Vehicles() {
             Atualizar lista
           </button>
 
+<button
+  className="btn-secondary"
+  onClick={abrirCadastroCategoria}
+  disabled={loading || !!error || savingCategory}
+>
+  + Cadastrar categoria
+</button>
           <button
             className="btn-primary"
             onClick={abrirCadastro}
@@ -774,21 +913,61 @@ export default function Vehicles() {
                           </td>
 
                           <td style={cellStyle}>
-                            <button
-                              className="btn-secondary"
-                              style={{ fontSize: 12 }}
-                              onClick={() => {
-                                setSelectedVehicle(v);
-                                setNewMileage(
-                                  String(v.veiculo_quilometragem)
-                                );
-                                setActionError('');
-                                setSuccess('');
-                              }}
-                            >
-                              Atualizar km
-                            </button>
-                          </td>
+  <div
+    style={{
+      display: 'flex',
+      gap: 8,
+      flexWrap: 'wrap',
+    }}
+  >
+    <button
+      className="btn-secondary"
+      style={{ fontSize: 12 }}
+      onClick={() => {
+        setSelectedVehicle(v);
+        setNewMileage(
+          String(v.veiculo_quilometragem)
+        );
+        setActionError('');
+        setSuccess('');
+      }}
+    >
+      Atualizar km
+    </button>
+
+    <button
+      className="btn-secondary"
+      disabled={
+        v.veiculo_status === 0 ||
+        deactivatingVehicle
+      }
+      onClick={() => abrirDesativacao(v)}
+      title={
+        v.veiculo_status === 0
+          ? 'Este veículo já está inativo'
+          : 'Desativar veículo'
+      }
+      style={{
+        fontSize: 12,
+        color:
+          v.veiculo_status === 0
+            ? '#94A3B8'
+            : '#DC2626',
+        borderColor:
+          v.veiculo_status === 0
+            ? '#E2E8F0'
+            : '#FECACA',
+        opacity: v.veiculo_status === 0 ? 0.6 : 1,
+        cursor:
+          v.veiculo_status === 0
+            ? 'not-allowed'
+            : 'pointer',
+      }}
+    >
+      Desativar
+    </button>
+  </div>
+</td>
                         </tr>
                       );
                     })}
@@ -808,7 +987,215 @@ export default function Vehicles() {
           </div>
         </>
       )}
+{/* Modal de cadastro de categoria */}
+{showCategoryModal && (
+  <div className="vehicle-modal-overlay">
+    <div
+      className="card vehicle-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-category-title"
+      style={{ maxWidth: 500 }}
+    >
+      <h2
+        id="add-category-title"
+        style={{
+          fontSize: 20,
+          fontWeight: 800,
+          color: '#1F2937',
+          marginBottom: 20,
+        }}
+      >
+        Cadastrar categoria
+      </h2>
 
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div>
+          <label
+            className="form-label"
+            htmlFor="category-name"
+          >
+            Nome da categoria *
+          </label>
+
+          <input
+            id="category-name"
+            className="form-input"
+            type="text"
+            placeholder="Ex.: Hatch"
+            maxLength={100}
+            value={categoryForm.nome}
+            disabled={savingCategory}
+            onChange={e =>
+              setCategoryForm(anterior => ({
+                ...anterior,
+                nome: e.target.value,
+              }))
+            }
+          />
+        </div>
+
+        <div>
+          <label
+            className="form-label"
+            htmlFor="category-description"
+          >
+            Descrição
+          </label>
+
+          <textarea
+            id="category-description"
+            className="form-input"
+            placeholder="Descreva a categoria de veículos"
+            maxLength={255}
+            rows={4}
+            value={categoryForm.descricao}
+            disabled={savingCategory}
+            onChange={e =>
+              setCategoryForm(anterior => ({
+                ...anterior,
+                descricao: e.target.value,
+              }))
+            }
+            style={{ resize: 'vertical' }}
+          />
+
+          <p
+            style={{
+              fontSize: 12,
+              color: '#94A3B8',
+              textAlign: 'right',
+              marginTop: 4,
+            }}
+          >
+            {categoryForm.descricao.length}/255
+          </p>
+        </div>
+
+        <div>
+          <label
+            className="form-label"
+            htmlFor="category-daily-rate"
+          >
+            Valor da diária (R$) *
+          </label>
+
+          <input
+            id="category-daily-rate"
+            className="form-input"
+            type="text"
+            inputMode="decimal"
+            placeholder="Ex.: 150,00"
+            maxLength={11}
+            value={categoryForm.valorDiaria}
+            disabled={savingCategory}
+            onChange={e =>
+              setCategoryForm(anterior => ({
+                ...anterior,
+                valorDiaria: e.target.value,
+              }))
+            }
+          />
+
+          <p
+            style={{
+              fontSize: 12,
+              color: '#64748B',
+              marginTop: 4,
+            }}
+          >
+            Informe o valor com até duas casas decimais.
+          </p>
+        </div>
+
+        <label
+          htmlFor="category-active"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: 14,
+            color: '#374151',
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            id="category-active"
+            type="checkbox"
+            checked={categoryForm.ativo}
+            disabled={savingCategory}
+            onChange={e =>
+              setCategoryForm(anterior => ({
+                ...anterior,
+                ativo: e.target.checked,
+              }))
+            }
+            style={{
+              width: 18,
+              height: 18,
+              accentColor: '#2563EB',
+            }}
+          />
+
+          Categoria ativa
+        </label>
+
+        <p
+          style={{
+            fontSize: 12,
+            color: '#64748B',
+          }}
+        >
+          Apenas categorias ativas poderão ser selecionadas
+          no formulário de cadastro de veículos.
+        </p>
+      </div>
+
+      {categoryFormError && (
+        <p
+          role="alert"
+          style={{
+            color: '#DC2626',
+            fontSize: 13,
+            marginTop: 16,
+          }}
+        >
+          {categoryFormError}
+        </p>
+      )}
+
+      <div className="vehicle-modal-actions">
+        <button
+          className="btn-secondary"
+          disabled={savingCategory}
+          onClick={() => {
+            setShowCategoryModal(false);
+            setCategoryFormError('');
+            setCategoryForm({ ...emptyCategoryForm });
+          }}
+        >
+          Cancelar
+        </button>
+
+        <button
+          className="btn-primary"
+          disabled={savingCategory}
+          onClick={() => void cadastrarCategoria()}
+        >
+          {savingCategory
+            ? 'Cadastrando...'
+            : 'Cadastrar categoria'}
+        </button>
+      </div>
+    </div>
+  </div>
+)}
       {/* Modal de cadastro de veículo */}
       {showAddModal && (
         <div className="vehicle-modal-overlay">
@@ -974,7 +1361,130 @@ export default function Vehicles() {
           </div>
         </div>
       )}
+{/* Modal de desativação de veículo */}
+{vehicleToDeactivate && (
+  <div className="vehicle-modal-overlay">
+    <div
+      className="card vehicle-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deactivate-vehicle-title"
+      style={{ maxWidth: 480 }}
+    >
+      <h2
+        id="deactivate-vehicle-title"
+        style={{
+          fontSize: 20,
+          fontWeight: 800,
+          color: '#1F2937',
+          marginBottom: 16,
+        }}
+      >
+        Desativar veículo
+      </h2>
 
+      <p
+        style={{
+          fontSize: 14,
+          color: '#64748B',
+          marginBottom: 16,
+        }}
+      >
+        Tem certeza de que deseja desativar este veículo?
+      </p>
+
+      <div
+        style={{
+          background: '#F8FAFC',
+          border: '1px solid #E2E8F0',
+          borderRadius: 8,
+          padding: 16,
+          marginBottom: 16,
+        }}
+      >
+        <div
+          style={{
+            fontWeight: 700,
+            fontSize: 16,
+            color: '#1F2937',
+            marginBottom: 6,
+          }}
+        >
+          {vehicleToDeactivate.veiculo_marca}{' '}
+          {vehicleToDeactivate.veiculo_modelo}
+        </div>
+
+        <div style={{ fontSize: 14, color: '#64748B' }}>
+          Placa: {vehicleToDeactivate.veiculo_placa}
+        </div>
+
+        <div style={{ fontSize: 14, color: '#64748B' }}>
+          Status atual:{' '}
+          {statusVeiculo(vehicleToDeactivate.veiculo_status).label}
+        </div>
+      </div>
+
+      <div
+        style={{
+          background: '#FEF2F2',
+          border: '1px solid #FECACA',
+          borderRadius: 8,
+          padding: 14,
+          color: '#991B1B',
+          fontSize: 13,
+        }}
+      >
+        <strong>Atenção:</strong> o veículo permanecerá
+        cadastrado no sistema, mas seu status será alterado
+        para inativo. A reativação ainda não está disponível.
+        Verifique se existem reservas vinculadas antes de
+        confirmar esta operação.
+      </div>
+
+      {deactivationError && (
+        <p
+          role="alert"
+          style={{
+            color: '#DC2626',
+            fontSize: 13,
+            marginTop: 16,
+          }}
+        >
+          {deactivationError}
+        </p>
+      )}
+
+      <div className="vehicle-modal-actions">
+        <button
+          className="btn-secondary"
+          disabled={deactivatingVehicle}
+          onClick={() => {
+            setVehicleToDeactivate(null);
+            setDeactivationError('');
+          }}
+        >
+          Cancelar
+        </button>
+
+        <button
+          className="btn-primary"
+          disabled={deactivatingVehicle}
+          onClick={() => void desativarVeiculo()}
+          style={{
+            background: '#DC2626',
+            borderColor: '#DC2626',
+            color: '#FFFFFF',
+            opacity: deactivatingVehicle ? 0.6 : 1,
+          }}
+        >
+          {deactivatingVehicle
+            ? 'Desativando...'
+            : 'Confirmar desativação'}
+        </button>
+      </div>
+    </div>
+  </div>
+)}
       {/* Modal de atualização de quilometragem */}
       {selectedVehicle && (
         <div className="vehicle-modal-overlay">
