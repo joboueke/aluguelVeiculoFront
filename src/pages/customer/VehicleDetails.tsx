@@ -215,9 +215,7 @@ export default function VehicleDetails() {
                     fontWeight: 600,
                   }}
                 >
-                  {vehicle.veiculo_status === 0
-                    ? statusDaFrota(vehicle.veiculo_status)
-                    : 'Status a confirmar'}
+                  {statusDaFrota(vehicle.veiculo_status)}
                 </span>
               </div>
             </div>
