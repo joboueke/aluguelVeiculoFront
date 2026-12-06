@@ -4,6 +4,7 @@ import { useParams, Link } from 'react-router';
 import { veiculosApi } from '../../services/veiculos';
 import type { VeiculoApi } from '../../services/veiculos';
 import { statusDaFrota } from '../../services/status';
+import { ApiError, authApi, reservasApi } from '../../services';
 import EmptyState from '../../components/EmptyState';
 
 export default function VehicleDetails() {
@@ -14,6 +15,12 @@ export default function VehicleDetails() {
   const [dailyRate, setDailyRate] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [retirada, setRetirada] = useState('');
+  const [devolucao, setDevolucao] = useState('');
+  const [enviandoReserva, setEnviandoReserva] = useState(false);
+  const [erroReserva, setErroReserva] = useState('');
+  const [reservaCriada, setReservaCriada] = useState<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -80,6 +87,64 @@ export default function VehicleDetails() {
       style: 'currency',
       currency: 'BRL',
     });
+
+  // Data de hoje no formato AAAA-MM-DD, no fuso local.
+  const hoje = new Date().toLocaleDateString('en-CA');
+
+  // Dias entre retirada e devolução, com mínimo de 1, como a Reserva calcula.
+  const diasDeAluguel = (() => {
+    if (!retirada || !devolucao) return 0;
+    const inicio = new Date(`${retirada}T00:00:00`).getTime();
+    const fim = new Date(`${devolucao}T00:00:00`).getTime();
+    if (!(fim > inicio)) return 0;
+    return Math.ceil((fim - inicio) / 86400000);
+  })();
+
+  // Estimativa só para exibir. O valor final é calculado pela Reserva.
+  const estimativa =
+    dailyRate !== null && diasDeAluguel > 0 ? dailyRate * diasDeAluguel : null;
+
+  async function confirmarReserva() {
+    if (!vehicle) return;
+    setErroReserva('');
+
+    if (!authApi.estaLogado()) {
+      setErroReserva('Entre na sua conta para fazer a reserva.');
+      return;
+    }
+    if (!retirada || !devolucao) {
+      setErroReserva('Informe as datas de retirada e devolução.');
+      return;
+    }
+    if (retirada < hoje) {
+      setErroReserva('A retirada não pode ser em data passada.');
+      return;
+    }
+    if (diasDeAluguel === 0) {
+      setErroReserva('A devolução deve ser depois da retirada.');
+      return;
+    }
+
+    setEnviandoReserva(true);
+    try {
+      const reserva = await reservasApi.criar({
+        veiculoId: Number(vehicle.veiculo_id),
+        retiradaPrevista: new Date(`${retirada}T00:00:00`).toISOString(),
+        devolucaoPrevista: new Date(`${devolucao}T00:00:00`).toISOString(),
+      });
+      setReservaCriada(reserva.reserva_id);
+    } catch (erro) {
+      if (erro instanceof ApiError && erro.status === 401) {
+        setErroReserva('Sua sessão expirou. Entre novamente para reservar.');
+      } else {
+        setErroReserva(
+          erro instanceof Error ? erro.message : 'Não foi possível fazer a reserva.'
+        );
+      }
+    } finally {
+      setEnviandoReserva(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -336,48 +401,83 @@ export default function VehicleDetails() {
                 Fazer Reserva
               </h2>
 
-              <div style={{ textAlign: 'center', padding: '24px 0' }}>
-                <div style={{ fontSize: 40, marginBottom: 12 }}>
-                  🚫
+              {vehicle.veiculo_status === 0 ? (
+                <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                  <div style={{ fontSize: 40, marginBottom: 12 }}>🚫</div>
+                  <h3 style={{ fontSize: 16, fontWeight: 700, color: '#1F2937', marginBottom: 8 }}>
+                    Veículo indisponível
+                  </h3>
+                  <p style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>
+                    Este veículo está inativo e não pode ser reservado.
+                  </p>
+                  <Link to="/vehicles" className="btn-secondary" style={{ display: 'inline-block', marginTop: 20, fontSize: 13 }}>
+                    Ver outros veículos
+                  </Link>
                 </div>
+              ) : reservaCriada ? (
+                <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                  <div style={{ fontSize: 40, marginBottom: 12 }}>✅</div>
+                  <h3 style={{ fontSize: 16, fontWeight: 700, color: '#1F2937', marginBottom: 8 }}>
+                    Reserva registrada
+                  </h3>
+                  <p style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>
+                    Número da reserva: {reservaCriada}. Ela aguarda confirmação da equipe.
+                  </p>
+                  <Link to="/vehicles" className="btn-secondary" style={{ display: 'inline-block', marginTop: 20, fontSize: 13 }}>
+                    Ver outros veículos
+                  </Link>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 14 }}>
+                  <div>
+                    <label className="form-label">Retirada</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      min={hoje}
+                      value={retirada}
+                      onChange={e => setRetirada(e.target.value)}
+                    />
+                  </div>
 
-                <h3
-                  style={{
-                    fontSize: 16,
-                    fontWeight: 700,
-                    color: '#1F2937',
-                    marginBottom: 8,
-                  }}
-                >
-                  {vehicle.veiculo_status === 0
-                    ? 'Veículo indisponível'
-                    : 'Reserva temporariamente indisponível'}
-                </h3>
+                  <div>
+                    <label className="form-label">Devolução</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      min={retirada || hoje}
+                      value={devolucao}
+                      onChange={e => setDevolucao(e.target.value)}
+                    />
+                  </div>
 
-                <p
-                  style={{
-                    fontSize: 13,
-                    color: '#64748B',
-                    lineHeight: 1.6,
-                  }}
-                >
-                  {vehicle.veiculo_status === 0
-                    ? 'Este veículo está inativo e não pode ser reservado.'
-                    : 'A disponibilidade para reserva ainda precisa ser validada.'}
-                </p>
+                  {estimativa !== null && (
+                    <p style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>
+                      {diasDeAluguel} {diasDeAluguel === 1 ? 'dia' : 'dias'}, estimativa de{' '}
+                      {fmtCurrency(estimativa)}. O valor final é calculado pela reserva.
+                    </p>
+                  )}
 
-                <Link
-                  to="/vehicles"
-                  className="btn-secondary"
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 20,
-                    fontSize: 13,
-                  }}
-                >
-                  Ver outros veículos
-                </Link>
-              </div>
+                  {erroReserva && (
+                    <p style={{ fontSize: 13, color: '#DC2626', lineHeight: 1.6 }}>{erroReserva}</p>
+                  )}
+
+                  <button
+                    className="btn-primary"
+                    onClick={confirmarReserva}
+                    disabled={enviandoReserva}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    {enviandoReserva ? 'Enviando...' : 'Confirmar reserva'}
+                  </button>
+
+                  {!authApi.estaLogado() && (
+                    <p style={{ fontSize: 13, color: '#64748B', textAlign: 'center' }}>
+                      Você precisa <Link to="/login" style={{ color: '#0EA5E9', fontWeight: 600 }}>entrar</Link> para reservar.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
