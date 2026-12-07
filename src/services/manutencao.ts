@@ -32,18 +32,18 @@ const base = URLS_SERVICOS.manutencao;
 
 export const manutencaoApi = {
   listar: () =>
-    requisitar<ManutencaoApi[]>(
-      `${base}/manutencao`,
-      {},
-      false
-    ),
+  requisitar<ManutencaoApi[]>(
+    `${base}/manutencao?_t=${Date.now()}`,
+    { cache: "no-store" },
+    false
+  ),
 
-  buscarPorId: (id: string) =>
-    requisitar<ManutencaoApi>(
-      `${base}/manutencao/${id}`,
-      {},
-      false
-    ),
+buscarPorId: (id: string) =>
+  requisitar<ManutencaoApi>(
+    `${base}/manutencao/${id}`,
+    { cache: "no-store" },
+    false
+  ),
 
   criar: (dados: CriarManutencaoDto) =>
     requisitar<ManutencaoApi>(
@@ -54,4 +54,12 @@ export const manutencaoApi = {
       },
       true
     ),
+    cancelar: (id: string) =>
+  requisitar<ManutencaoApi>(
+    `${base}/manutencao/${id}`,
+    {
+      method: "DELETE",
+    },
+    true
+  ),
 };

@@ -161,6 +161,28 @@ async function cadastrarManutencao() {
     setSaving(false);
   }
 }
+async function cancelarManutencao(id: string) {
+  const confirmado = window.confirm(
+    `Deseja cancelar a manutenção #${id}?`
+  );
+
+  if (!confirmado || saving) return;
+
+  setSaving(true);
+
+  try {
+    await manutencaoApi.cancelar(id);
+    await carregarDados();
+  } catch (erro) {
+    alert(
+      erro instanceof Error
+        ? erro.message
+        : 'Erro ao cancelar manutenção.'
+    );
+  } finally {
+    setSaving(false);
+  }
+}
   async function carregarDados() {
     setLoading(true);
     setError('');
@@ -783,14 +805,34 @@ async function cadastrarManutencao() {
                       </td>
 
                       <td style={cellStyle}>
-                        <button
-                          className="btn-secondary"
-                          onClick={() => setSelected(m.manutencao_id)}
-                          style={{ fontSize: 12, padding: '6px 10px' }}
-                        >
-                          Detalhes
-                        </button>
-                      </td>
+  <div style={{ display: 'flex', gap: 8 }}>
+    <button
+      className="btn-secondary"
+      onClick={() => setSelected(m.manutencao_id)}
+      style={{ fontSize: 12, padding: '6px 10px' }}
+    >
+      Detalhes
+    </button>
+
+    {m.manutencao_status !== 5 && (
+      <button
+        className="btn-secondary"
+        disabled={saving}
+        onClick={() =>
+          void cancelarManutencao(m.manutencao_id)
+        }
+        style={{
+          fontSize: 12,
+          padding: '6px 10px',
+          color: '#DC2626',
+          borderColor: '#FECACA',
+        }}
+      >
+        Cancelar
+      </button>
+    )}
+  </div>
+</td>
                     </tr>
                   );
                 })}
