@@ -54,6 +54,39 @@ const [vehicleError, setVehicleError] = useState('');
 const [search, setSearch] = useState('');
 const [statusFilter, setStatusFilter] = useState<ReservationStatus | 'all'>('all');
 const [selected, setSelected] = useState<string | null>(null);
+const [saving, setSaving] = useState(false);
+
+async function cancelarReserva(id: string) {
+  if (saving) return;
+
+  const confirmado = window.confirm(
+    `Deseja cancelar a reserva #${id} e suas cobranças associadas?`
+  );
+
+  if (!confirmado) return;
+
+  setSaving(true);
+
+  try {
+    const reservaCancelada = await reservasApi.cancelar(id);
+
+    setList(lista =>
+      lista.map(r =>
+        r.reserva_id === id ? reservaCancelada : r
+      )
+    );
+
+    await carregarDados();
+  } catch (err) {
+    window.alert(
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível cancelar a reserva.'
+    );
+  } finally {
+    setSaving(false);
+  }
+}
 async function carregarDados() {
   setLoading(true);
   setError('');
@@ -465,11 +498,34 @@ const selectedVehicle = selectedRes
         </td>
 
         <td style={{ padding: '14px 16px' }}>
-          <ActionButton
-            label="Detalhes"
-            onClick={() => setSelected(r.reserva_id)}
-          />
-        </td>
+  <div style={{ display: 'flex', gap: 8 }}>
+    <ActionButton
+      label="Detalhes"
+      onClick={() => setSelected(r.reserva_id)}
+    />
+
+    {r.reserva_status === 1 && (
+      <button
+        onClick={() => cancelarReserva(r.reserva_id)}
+        disabled={saving || loading}
+        style={{
+          padding: '5px 10px',
+          border: '1px solid #FECACA',
+          background: '#FEF2F2',
+          borderRadius: 6,
+          cursor: saving ? 'not-allowed' : 'pointer',
+          fontSize: 12,
+          fontWeight: 600,
+          color: '#DC2626',
+          fontFamily: "'Plus Jakarta Sans'",
+          opacity: saving ? 0.6 : 1,
+        }}
+      >
+        Cancelar
+      </button>
+    )}
+  </div>
+</td>
       </tr>
     );
   })}
