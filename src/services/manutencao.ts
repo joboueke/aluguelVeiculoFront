@@ -17,6 +17,16 @@ export interface ManutencaoApi {
   manutencao_atualizado: string;
   manutencao_status: number;
 }
+export interface CriarManutencaoDto {
+  veiculoId: number;
+  tipoServicoId: number;
+  manutencaoTipo: number;
+  descricao: string;
+  quilometragem: number;
+  iniciado: string;
+  valor?: number;
+  status: number;
+}
 
 const base = URLS_SERVICOS.manutencao;
 
@@ -33,5 +43,15 @@ export const manutencaoApi = {
       `${base}/manutencao/${id}`,
       {},
       false
+    ),
+
+  criar: (dados: CriarManutencaoDto) =>
+    requisitar<ManutencaoApi>(
+      `${base}/manutencao`,
+      {
+        method: "POST",
+        body: JSON.stringify(dados),
+      },
+      true
     ),
 };

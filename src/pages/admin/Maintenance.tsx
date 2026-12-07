@@ -120,7 +120,47 @@ export default function MaintenancePage() {
   const [periodEnd, setPeriodEnd] = useState('');
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+const [veiculoId, setVeiculoId] = useState('');
+const [descricao, setDescricao] = useState('');
+const [quilometragem, setQuilometragem] = useState('');
+const [valor, setValor] = useState('');
+const [saving, setSaving] = useState(false);
+const [formError, setFormError] = useState('');
 
+async function cadastrarManutencao() {
+  setSaving(true);
+  setFormError('');
+
+  try {
+    await manutencaoApi.criar({
+      veiculoId: Number(veiculoId),
+      tipoServicoId: 1,
+      manutencaoTipo: 1,
+      descricao: descricao.trim(),
+      quilometragem: Number(quilometragem),
+      iniciado: new Date().toISOString(),
+      valor: valor === '' ? undefined : Number(valor),
+      status: 1,
+    });
+
+    setShowForm(false);
+    setVeiculoId('');
+    setDescricao('');
+    setQuilometragem('');
+    setValor('');
+
+    await carregarDados();
+  } catch (erro) {
+    setFormError(
+      erro instanceof Error
+        ? erro.message
+        : 'Erro ao cadastrar manutenção.'
+    );
+  } finally {
+    setSaving(false);
+  }
+}
   async function carregarDados() {
     setLoading(true);
     setError('');
@@ -305,33 +345,115 @@ export default function MaintenancePage() {
           </button>
 
           <button
-            className="btn-primary"
-            disabled
-            title="Cadastro temporariamente indisponível"
-            style={{ opacity: 0.5, cursor: 'not-allowed' }}
-          >
-            + Nova manutenção
-          </button>
+  className="btn-primary"
+  onClick={() => setShowForm(!showForm)}
+  disabled={loading || vehicles.length === 0 || saving}
+>
+  + Nova manutenção
+</button>
         </div>
       </div>
 
-      {/* Aviso */}
-      <div
-        style={{
-          padding: '14px 16px',
-          background: '#FFFBEB',
-          border: '1px solid #FDE68A',
-          borderRadius: 10,
-          color: '#92400E',
-          fontSize: 13,
-          marginBottom: 24,
-          lineHeight: 1.6,
-        }}
+      {showForm && (
+  <form
+    className="card"
+    style={{
+      padding: 24,
+      marginBottom: 24,
+      display: 'grid',
+      gap: 12,
+    }}
+    onSubmit={e => {
+      e.preventDefault();
+      if (!saving && descricao.trim()) {
+        void cadastrarManutencao();
+      }
+    }}
+  >
+    <h2>Nova manutenção</h2>
+
+    <label>Veículo</label>
+    <select
+      className="form-input"
+      value={veiculoId}
+      onChange={e => setVeiculoId(e.target.value)}
+      required
+    >
+      <option value="">Selecione um veículo</option>
+
+      {vehicles.map(v => (
+        <option
+          key={v.veiculo_id}
+          value={v.veiculo_id}
+        >
+          {v.veiculo_marca} {v.veiculo_modelo}
+          {' - '}{v.veiculo_placa}
+        </option>
+      ))}
+    </select>
+
+    <label>Tipo de serviço</label>
+    <input
+      className="form-input"
+      value="Troca de óleo"
+      readOnly
+    />
+
+    <label>Descrição</label>
+    <textarea
+      className="form-input"
+      value={descricao}
+      onChange={e => setDescricao(e.target.value)}
+      required
+    />
+
+    <label>Quilometragem</label>
+    <input
+      className="form-input"
+      type="number"
+      min="0"
+      step="1"
+      value={quilometragem}
+      onChange={e => setQuilometragem(e.target.value)}
+      required
+    />
+
+    <label>Custo (R$)</label>
+    <input
+      className="form-input"
+      type="number"
+      min="0"
+      step="0.01"
+      value={valor}
+      onChange={e => setValor(e.target.value)}
+    />
+
+    {formError && (
+      <p style={{ color: '#DC2626' }}>
+        {formError}
+      </p>
+    )}
+
+    <div style={{ display: 'flex', gap: 10 }}>
+      <button
+        className="btn-primary"
+        type="submit"
+        disabled={saving}
       >
-        A gestão de manutenções está temporariamente disponível
-        apenas para consulta. Cadastro, edição, conclusão e
-        cancelamento ainda não estão habilitados.
-      </div>
+        {saving ? 'Salvando...' : 'Salvar manutenção'}
+      </button>
+
+      <button
+        className="btn-secondary"
+        type="button"
+        disabled={saving}
+        onClick={() => setShowForm(false)}
+      >
+        Cancelar
+      </button>
+    </div>
+  </form>
+)}
 
       {/* Indicadores */}
       <div
